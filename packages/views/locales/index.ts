@@ -1,3 +1,8 @@
+import frAnnotations from "./fr/annotations.json";
+import koAnnotations from "./ko/annotations.json";
+import jaAnnotations from "./ja/annotations.json";
+import zhHansAnnotations from "./zh-Hans/annotations.json";
+import enAnnotations from "./en/annotations.json";
 import frAssets from "./fr/assets.json";
 import jaAssets from "./ja/assets.json";
 import koAssets from "./ko/assets.json";
@@ -151,6 +156,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: enWorkspace,
     projects: enProjects,
     assets: enAssets,
+    annotations: enAnnotations,
     autopilots: enAutopilots,
     skills: enSkills,
     chat: enChat,
@@ -179,6 +185,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: zhHansWorkspace,
     projects: zhHansProjects,
     assets: zhHansAssets,
+    annotations: zhHansAnnotations,
     autopilots: zhHansAutopilots,
     skills: zhHansSkills,
     chat: zhHansChat,
@@ -207,6 +214,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: koWorkspace,
     projects: koProjects,
     assets: koAssets,
+    annotations: koAnnotations,
     autopilots: koAutopilots,
     skills: koSkills,
     chat: koChat,
@@ -235,6 +243,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: jaWorkspace,
     projects: jaProjects,
     assets: jaAssets,
+    annotations: jaAnnotations,
     autopilots: jaAutopilots,
     skills: jaSkills,
     chat: jaChat,
@@ -263,6 +272,7 @@ export const RESOURCES: Record<SupportedLocale, LocaleResources> = {
     workspace: frWorkspace,
     projects: frProjects,
     assets: frAssets,
+    annotations: frAnnotations,
     autopilots: frAutopilots,
     skills: frSkills,
     chat: frChat,

@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/multica-ai/multica/server/pkg/plugincontract"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
@@ -35,6 +36,10 @@ type remoteMCPBrokerSet struct {
 }
 
 type remoteMCPCredentialResolver func(context.Context, string) (http.Header, error)
+type remoteMCPToolAuthorizer func(context.Context, string, string) error
+type remoteMCPManagedAssetInvoker func(context.Context, string, string, json.RawMessage) (*plugincontract.ManagedAssetInvocation, error)
+type remoteMCPManagedAssetCompleter func(context.Context, string, string, bool) error
+type remoteMCPInvocationRecorder func(context.Context, string, string, json.RawMessage, string, string, string, int64) error
 
 func (set *remoteMCPBrokerSet) Close() {
 	if set == nil {
@@ -52,7 +57,7 @@ func (set *remoteMCPBrokerSet) Close() {
 	})
 }
 
-func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, logger *slog.Logger) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
+func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, provider string, connections []remotemcp.Connection, resolveCredential remoteMCPCredentialResolver, authorizeTool remoteMCPToolAuthorizer, invokeManaged remoteMCPManagedAssetInvoker, completeManaged remoteMCPManagedAssetCompleter, recordInvocation remoteMCPInvocationRecorder, logger *slog.Logger) (json.RawMessage, []string, *remoteMCPBrokerSet, error) {
 	if len(connections) == 0 {
 		return nil, nil, nil, nil
 	}
@@ -123,7 +128,8 @@ func startTaskRemoteMCPBrokers(setupCtx, lifetimeCtx context.Context, taskID, pr
 		proxy := &remoteMCPProxy{
 			taskID: taskID, connection: connection, endpoint: endpoint,
 			client: remotemcp.NewSecureHTTPClient(endpoint), credentialHeaders: headers,
-			resolveCredential: resolveCredential, path: "/" + pathToken,
+			resolveCredential: resolveCredential, authorizeTool: authorizeTool,
+			invokeManaged: invokeManaged, completeManaged: completeManaged, recordInvocation: recordInvocation, path: "/" + pathToken,
 			semaphore: make(chan struct{}, remoteMCPMaxConcurrency), logger: logger,
 		}
 		server := &http.Server{Handler: proxy, ReadHeaderTimeout: 5 * time.Second}
@@ -178,6 +184,9 @@ func validatePinnedRemoteMCPTools(approved, discovered []remotemcp.Tool) error {
 		if current.SchemaDigest != pinned.SchemaDigest {
 			return fmt.Errorf("approved tool %q schema drifted", pinned.Name)
 		}
+		if !bytes.Equal(current.ManagedAssets, pinned.ManagedAssets) {
+			return fmt.Errorf("approved tool %q managed asset contract drifted", pinned.Name)
+		}
 	}
 	return nil
 }
@@ -211,6 +220,10 @@ type remoteMCPProxy struct {
 	client            *http.Client
 	credentialHeaders http.Header
 	resolveCredential remoteMCPCredentialResolver
+	authorizeTool     remoteMCPToolAuthorizer
+	invokeManaged     remoteMCPManagedAssetInvoker
+	completeManaged   remoteMCPManagedAssetCompleter
+	recordInvocation  remoteMCPInvocationRecorder
 	path              string
 	semaphore         chan struct{}
 	calls             atomic.Int64
@@ -228,7 +241,33 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	started := time.Now()
 	toolName := ""
 	resultClass := "rejected"
+	var callArguments json.RawMessage
+	var auditStarted time.Time
+	var auditResult []byte
 	defer func() {
+		if toolName != "" && proxy.recordInvocation != nil && strings.HasPrefix(proxy.connection.ContributionID, remotemcp.PluginContributionPrefix) {
+			arguments := callArguments
+			if len(arguments) == 0 {
+				arguments = json.RawMessage(`{}`)
+			}
+			outcome := "failed"
+			errorCode := resultClass
+			if resultClass == "success" {
+				outcome = "succeeded"
+				errorCode = ""
+			} else if resultClass == "binding_revoked" || resultClass == "schema_drift" {
+				outcome = "denied"
+			}
+			resultDigest := ""
+			if len(auditResult) > 0 {
+				resultDigest = remotemcp.DigestBytes(auditResult)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := proxy.recordInvocation(ctx, proxy.connection.ContributionID, toolName, arguments, outcome, errorCode, resultDigest, time.Since(auditStarted).Milliseconds()); err != nil && proxy.logger != nil {
+				proxy.logger.Error("Remote MCP invocation audit failed", "task_id", proxy.taskID, "tool", toolName, "error", err)
+			}
+			cancel()
+		}
 		if proxy.logger != nil {
 			proxy.logger.Info("Remote MCP broker call",
 				"task_id", proxy.taskID,
@@ -269,15 +308,38 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 		writeRemoteMCPError(w, rpcRequest.ID, -32601, "Only approved Remote MCP tools are available")
 		return
 	}
+	pluginCall := rpcRequest.Method == "tools/call" && strings.HasPrefix(proxy.connection.ContributionID, remotemcp.PluginContributionPrefix)
+	var approved remotemcp.Tool
+	var managedInvocation *plugincontract.ManagedAssetInvocation
+	managedDispatchConfirmed := false
 	if rpcRequest.Method == "tools/call" {
 		var params struct {
 			Name string `json:"name"`
 		}
-		if err := json.Unmarshal(rpcRequest.Params, &params); err != nil || !proxy.toolApproved(params.Name) {
+		if err := json.Unmarshal(rpcRequest.Params, &params); err != nil {
 			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Remote MCP tool is not approved")
 			return
 		}
-		toolName = params.Name
+		var ok bool
+		approved, ok = proxy.approvedTool(params.Name)
+		if !ok {
+			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Remote MCP tool is not approved")
+			return
+		}
+		toolName = approved.Name
+		if rpcRequest.Method == "tools/call" {
+			var params struct {
+				Arguments json.RawMessage `json:"arguments"`
+			}
+			_ = json.Unmarshal(rpcRequest.Params, &params)
+			callArguments = params.Arguments
+			auditStarted = time.Now()
+		}
+		if pluginCall && proxy.authorizeTool == nil {
+			resultClass = "binding_revoked"
+			writeRemoteMCPError(w, rpcRequest.ID, -32005, "Remote MCP tool is no longer enabled for this agent")
+			return
+		}
 	}
 	upstream, err := http.NewRequestWithContext(request.Context(), http.MethodPost, proxy.endpoint.String(), bytes.NewReader(raw))
 	if err != nil {
@@ -303,6 +365,76 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 	for key, values := range credentialHeaders {
 		for _, value := range values {
 			upstream.Header.Add(key, value)
+		}
+	}
+	upstreamHeaders := upstream.Header.Clone()
+	if pluginCall {
+		tools, err := remotemcp.ListTools(request.Context(), proxy.client, proxy.endpoint, upstream.Header)
+		if err != nil {
+			resultClass = "schema_unavailable"
+			writeRemoteMCPError(w, rpcRequest.ID, -32000, "Remote MCP tool contract could not be verified")
+			return
+		}
+		if err := validatePinnedRemoteMCPTools([]remotemcp.Tool{approved}, tools); err != nil {
+			resultClass = "schema_drift"
+			writeRemoteMCPError(w, rpcRequest.ID, -32004, "Remote MCP tool schema changed and requires review")
+			return
+		}
+		if err := proxy.authorizeTool(request.Context(), proxy.connection.ContributionID, toolName); err != nil {
+			resultClass = "binding_revoked"
+			writeRemoteMCPError(w, rpcRequest.ID, -32005, "Remote MCP tool is no longer enabled for this agent")
+			return
+		}
+	}
+	if pluginCall && len(approved.ManagedAssets) > 0 {
+		var params struct {
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if json.Unmarshal(rpcRequest.Params, &params) != nil || proxy.invokeManaged == nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Managed asset tool arguments are invalid")
+			return
+		}
+		managedInvocation, err = proxy.invokeManaged(request.Context(), proxy.connection.ContributionID, toolName, params.Arguments)
+		if err != nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32005, "Managed asset operation was not authorized")
+			return
+		}
+		if managedInvocation == nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32000, "Managed asset operation returned no result")
+			return
+		}
+		defer func() {
+			if managedInvocation == nil || managedInvocation.Run == nil {
+				return
+			}
+			completionCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			proxy.completeManagedDispatch(completionCtx, managedInvocation, managedDispatchConfirmed)
+		}()
+		if managedInvocation.Grant == nil {
+			writeRemoteMCPManagedRun(w, rpcRequest.ID, managedInvocation.Run)
+			resultClass = "success"
+			return
+		}
+		rpcRequest.Params, err = injectManagedAssetGrant(rpcRequest.Params, *managedInvocation.Grant)
+		if err != nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Managed asset grant could not be attached")
+			return
+		}
+		raw, err = json.Marshal(rpcRequest)
+		if err != nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32602, "Managed asset request is invalid")
+			return
+		}
+		upstream, err = http.NewRequestWithContext(request.Context(), http.MethodPost, proxy.endpoint.String(), bytes.NewReader(raw))
+		if err != nil {
+			writeRemoteMCPError(w, rpcRequest.ID, -32603, "Remote MCP request failed")
+			return
+		}
+		for key, values := range upstreamHeaders {
+			for _, value := range values {
+				upstream.Header.Add(key, value)
+			}
 		}
 	}
 	response, err := proxy.client.Do(upstream)
@@ -345,9 +477,72 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 			w.Header().Set(header, value)
 		}
 	}
+	managedDispatchConfirmed = managedInvocation != nil
+	if rpcRequest.Method == "tools/call" {
+		responseBody, err = decodeRemoteMCPSSEData(response.Header.Get("Content-Type"), responseBody)
+		if err != nil {
+			resultClass = "remote_error"
+			writeRemoteMCPError(w, rpcRequest.ID, -32000, "Remote MCP service returned an invalid response")
+			return
+		}
+		var toolResult struct {
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(responseBody, &toolResult) == nil && toolResult.Result.IsError {
+			resultClass = "tool_error"
+		}
+		auditResult = responseBody
+	}
 	w.WriteHeader(response.StatusCode)
 	_, _ = w.Write(responseBody)
-	resultClass = "success"
+	if resultClass != "tool_error" {
+		resultClass = "success"
+	}
+}
+
+func (proxy *remoteMCPProxy) completeManagedDispatch(ctx context.Context, invocation *plugincontract.ManagedAssetInvocation, confirmed bool) {
+	if invocation == nil || invocation.Run == nil || proxy.completeManaged == nil {
+		return
+	}
+	_ = proxy.completeManaged(ctx, proxy.connection.ContributionID, invocation.Run.ID, confirmed)
+}
+
+func injectManagedAssetGrant(raw json.RawMessage, grant plugincontract.ManagedAssetGrant) (json.RawMessage, error) {
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &params); err != nil || params == nil {
+		return nil, errors.New("invalid tool call parameters")
+	}
+	metadata := map[string]json.RawMessage{}
+	if existing := params["_meta"]; len(existing) > 0 {
+		if err := json.Unmarshal(existing, &metadata); err != nil || metadata == nil {
+			return nil, errors.New("invalid tool call metadata")
+		}
+	}
+	grantJSON, err := json.Marshal(grant)
+	if err != nil {
+		return nil, err
+	}
+	metadata[plugincontract.ManagedAssetGrantMetadataKey] = grantJSON
+	metadataJSON, err := json.Marshal(metadata)
+	if err != nil {
+		return nil, err
+	}
+	params["_meta"] = metadataJSON
+	return json.Marshal(params)
+}
+
+func writeRemoteMCPManagedRun(w http.ResponseWriter, id json.RawMessage, run *plugincontract.ManagedAssetRun) {
+	if len(id) == 0 {
+		id = json.RawMessage("null")
+	}
+	contents, _ := json.Marshal(run)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"jsonrpc": "2.0", "id": id,
+		"result": map[string]any{"content": []any{map[string]any{"type": "text", "text": string(contents)}}},
+	})
 }
 
 func decodeRemoteMCPSSEData(contentType string, raw []byte) ([]byte, error) {
@@ -374,13 +569,13 @@ func allowedRemoteMCPMethod(method string) bool {
 	}
 }
 
-func (proxy *remoteMCPProxy) toolApproved(name string) bool {
+func (proxy *remoteMCPProxy) approvedTool(name string) (remotemcp.Tool, bool) {
 	for _, tool := range proxy.connection.ApprovedTools {
 		if tool.Name == name {
-			return true
+			return tool, true
 		}
 	}
-	return false
+	return remotemcp.Tool{}, false
 }
 
 func (proxy *remoteMCPProxy) filterToolsListResponse(raw []byte) ([]byte, error) {
@@ -396,33 +591,59 @@ func (proxy *remoteMCPProxy) filterToolsListResponse(raw []byte) ([]byte, error)
 		Name        string          `json:"name"`
 		Description string          `json:"description,omitempty"`
 		InputSchema json.RawMessage `json:"inputSchema"`
+		Metadata    json.RawMessage `json:"_meta,omitempty"`
 	}
 	if err := json.Unmarshal(result["tools"], &tools); err != nil {
 		return nil, err
 	}
-	byName := make(map[string]json.RawMessage, len(tools))
+	type discoveredContract struct {
+		schema  json.RawMessage
+		managed json.RawMessage
+	}
+	byName := make(map[string]discoveredContract, len(tools))
 	for _, tool := range tools {
 		canonical, err := canonicalRemoteMCPJSON(tool.InputSchema)
 		if err != nil {
 			return nil, err
 		}
-		byName[tool.Name] = canonical
+		managed, err := brokerManagedAssetMetadata(tool.Metadata)
+		if err != nil {
+			return nil, err
+		}
+		byName[tool.Name] = discoveredContract{schema: canonical, managed: managed}
 	}
 	pinned := append([]remotemcp.Tool(nil), proxy.connection.ApprovedTools...)
 	sort.Slice(pinned, func(i, j int) bool { return pinned[i].Name < pinned[j].Name })
 	filtered := make([]map[string]any, 0, len(pinned))
 	for _, tool := range pinned {
 		current, ok := byName[tool.Name]
-		if !ok || remotemcp.DigestBytes(current) != tool.SchemaDigest {
+		if !ok || remotemcp.DigestBytes(current.schema) != tool.SchemaDigest || !bytes.Equal(current.managed, tool.ManagedAssets) {
 			return nil, errors.New("tool schema drift")
 		}
-		filtered = append(filtered, map[string]any{
-			"name": tool.Name, "description": tool.Description, "inputSchema": json.RawMessage(current),
-		})
+		filteredTool := map[string]any{"name": tool.Name, "description": tool.Description, "inputSchema": json.RawMessage(current.schema)}
+		if len(tool.ManagedAssets) > 0 {
+			filteredTool["_meta"] = map[string]json.RawMessage{"com.multica/managed-assets": tool.ManagedAssets}
+		}
+		filtered = append(filtered, filteredTool)
 	}
 	result["tools"], _ = json.Marshal(filtered)
 	response["result"], _ = json.Marshal(result)
 	return json.Marshal(response)
+}
+
+func brokerManagedAssetMetadata(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var metadata map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return nil, err
+	}
+	managed, ok := metadata["com.multica/managed-assets"]
+	if !ok {
+		return nil, nil
+	}
+	return canonicalRemoteMCPJSON(managed)
 }
 
 func canonicalRemoteMCPJSON(raw json.RawMessage) (json.RawMessage, error) {

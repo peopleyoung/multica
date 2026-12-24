@@ -497,6 +497,7 @@
       "unreachable": "Impossible de joindre le serveur MCP du plugin.",
       "empty": "Ce serveur MCP ne propose actuellement aucun outil.",
       "drifted": "Schéma modifié",
+      "requires_tool": "Nécessite {{tool}}",
       "save": "Enregistrer les approbations",
       "approved": "Outils approuvés mis à jour."
     },
@@ -1438,10 +1439,6 @@
     "plugins": "Paquets installés pouvant ajouter des outils, des hooks planifiés et du stockage, chacun avec ses propres autorisations."
   },
   "models": {
-    "purpose": "Usage du modèle",
-    "purpose_chat": "Conversation",
-    "purpose_embedding": "Embedding",
-    "purpose_unknown": "Usage inconnu",
     "api": "Protocole API",
     "api_help": "Choisissez le protocole pris en charge par votre point de terminaison. Certaines passerelles GPT exigent Responses pour les appels d’outils ; l’URL de base reste identique.",
     "title": "Modèles",
@@ -1480,9 +1477,6 @@
     "save_failed": "Impossible d’enregistrer le modèle",
     "delete_failed": "Impossible de supprimer le modèle",
     "connection": {
-      "embedding_wait": "Vérification du point de terminaison d’embedding.",
-      "embedding_success": "{{dimensions}} dimensions ({{ms}} ms).",
-      "embedding_invalid": "Le fournisseur a renvoyé des vecteurs non valides.",
       "not_passed": "Échec",
       "passed": "Réussi",
       "check_detail": "{{stage}} : {{result}} ({{ms}} ms).",

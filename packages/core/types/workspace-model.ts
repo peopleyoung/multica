@@ -9,36 +9,28 @@ export interface ModelCapabilities {
   image_input: boolean;
 }
 
-export type ModelPurpose = "chat" | "embedding" | "unknown";
-
 export interface WorkspaceModel {
   id: string;
   name: string;
   base_url: string;
   model: string;
-  purpose: ModelPurpose;
   has_api_key: boolean;
   capabilities: ModelCapabilities;
   is_default: boolean;
   enabled: boolean;
 }
 
-export type ModelConnectionInput = Pick<WorkspaceModel, "base_url" | "model" | "capabilities"> & {
-  purpose?: ModelPurpose;
-  api_key?: string;
-};
+export type ModelConnectionInput = Pick<WorkspaceModel, "base_url" | "model" | "capabilities"> & { api_key?: string };
 
 export interface ModelConnectionResult {
   ok: boolean;
-  stage: "runtime" | "text" | "tool_call" | "tool_result" | "image_input" | "image_result" | "embedding" | "complete" | "unknown";
+  stage: "runtime" | "text" | "tool_call" | "tool_result" | "image_input" | "image_result" | "complete" | "unknown";
   code: string;
   duration_ms: number;
   checks?: { ok: boolean; stage: ModelConnectionResult["stage"]; code: string; duration_ms: number }[];
   runtime_version?: string;
-  dimensions?: number;
 }
 
-export type WorkspaceModelInput = Omit<WorkspaceModel, "id" | "has_api_key" | "purpose"> & {
-  purpose?: Exclude<ModelPurpose, "unknown">;
+export type WorkspaceModelInput = Omit<WorkspaceModel, "id" | "has_api_key"> & {
   api_key?: string;
 };

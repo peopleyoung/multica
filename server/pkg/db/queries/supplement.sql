@@ -199,7 +199,8 @@ WITH next AS MATERIALIZED (
     RETURNING s.*
 )
 SELECT claimed.comment_id, claimed.attempt_count, c.content,
-       COALESCE(NULLIF(btrim(u.name), ''), 'a user')::text AS author_name
+       CASE WHEN c.author_type = 'system' THEN 'Multica'
+            ELSE COALESCE(NULLIF(btrim(u.name), ''), 'a user')::text END AS author_name
 FROM claimed
 JOIN comment c ON c.id = claimed.comment_id
 LEFT JOIN "user" u ON u.id = claimed.author_id;

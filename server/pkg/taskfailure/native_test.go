@@ -31,3 +31,16 @@ func TestNativeModelFailuresKeepActionableCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestHarnessAttachmentFailureIsNotModelAuth(t *testing.T) {
+	raw := `POST /api/daemon/tasks/task/harness/attachment returned 403: {"error":"run attachment unavailable"}`
+	if got := Classify(raw); got != ReasonAttachmentUnavailable {
+		t.Errorf("attachment failure classified as %s", got)
+	}
+	if got := NormalizeDaemonReason(string(ReasonAgentProviderAuthOrAccess), raw); got != ReasonAttachmentUnavailable {
+		t.Errorf("stored attachment failure classified as %s", got)
+	}
+	if got := Classify("POST /api/daemon/tasks/task/harness/model returned 403: forbidden"); got != ReasonAgentProviderAuthOrAccess {
+		t.Errorf("model failure classified as %s", got)
+	}
+}

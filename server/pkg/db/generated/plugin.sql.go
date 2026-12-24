@@ -11,6 +11,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const agentHasEnabledPluginHookBinding = `-- name: AgentHasEnabledPluginHookBinding :one
+SELECT EXISTS (
+    SELECT 1 FROM agent_capability_binding
+    WHERE workspace_id = $1 AND agent_id = $2 AND provider = 'plugin_hook'
+      AND provider_id = $3 AND capability_key = $4 AND enabled = TRUE AND removed_at IS NULL
+) AS allowed
+`
+
+type AgentHasEnabledPluginHookBindingParams struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	AgentID       pgtype.UUID `json:"agent_id"`
+	ProviderID    string      `json:"provider_id"`
+	CapabilityKey string      `json:"capability_key"`
+}
+
+func (q *Queries) AgentHasEnabledPluginHookBinding(ctx context.Context, arg AgentHasEnabledPluginHookBindingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, agentHasEnabledPluginHookBinding,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.ProviderID,
+		arg.CapabilityKey,
+	)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
+}
+
 const countInstallationsOfPackageVersions = `-- name: CountInstallationsOfPackageVersions :one
 SELECT count(*) FROM plugin_installation
 WHERE package_version_id IN (
@@ -67,6 +94,51 @@ func (q *Queries) CountRecentPluginInvocations(ctx context.Context, arg CountRec
 	return count, err
 }
 
+const createAgentCapabilityExecutionSnapshot = `-- name: CreateAgentCapabilityExecutionSnapshot :one
+INSERT INTO agent_capability_execution_snapshot (
+    id, workspace_id, agent_id, runtime_id, task_id, revision, digest, entries
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (task_id) DO NOTHING
+RETURNING id, workspace_id, agent_id, runtime_id, task_id, revision, digest, entries, created_at
+`
+
+type CreateAgentCapabilityExecutionSnapshotParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	RuntimeID   pgtype.UUID `json:"runtime_id"`
+	TaskID      pgtype.UUID `json:"task_id"`
+	Revision    int64       `json:"revision"`
+	Digest      string      `json:"digest"`
+	Entries     []byte      `json:"entries"`
+}
+
+func (q *Queries) CreateAgentCapabilityExecutionSnapshot(ctx context.Context, arg CreateAgentCapabilityExecutionSnapshotParams) (AgentCapabilityExecutionSnapshot, error) {
+	row := q.db.QueryRow(ctx, createAgentCapabilityExecutionSnapshot,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.RuntimeID,
+		arg.TaskID,
+		arg.Revision,
+		arg.Digest,
+		arg.Entries,
+	)
+	var i AgentCapabilityExecutionSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.RuntimeID,
+		&i.TaskID,
+		&i.Revision,
+		&i.Digest,
+		&i.Entries,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createPluginHookSchedule = `-- name: CreatePluginHookSchedule :one
 INSERT INTO plugin_hook_schedule (
     installation_id, workspace_id, hook_key, cron_expression, timezone,
@@ -117,7 +189,7 @@ const createPluginInstallation = `-- name: CreatePluginInstallation :one
 INSERT INTO plugin_installation (
     workspace_id, plugin_key, package_version_id, version, manifest, granted_scopes, installed_by
 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id
+RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation
 `
 
 type CreatePluginInstallationParams struct {
@@ -157,6 +229,7 @@ func (q *Queries) CreatePluginInstallation(ctx context.Context, arg CreatePlugin
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -322,6 +395,78 @@ func (q *Queries) CreatePluginPackageVersion(ctx context.Context, arg CreatePlug
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteAgentCapabilityBinding = `-- name: DeleteAgentCapabilityBinding :execrows
+UPDATE agent_capability_binding
+SET enabled = FALSE, removed_at = now(), revocation_generation = revocation_generation + 1,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3 AND revision = $4 AND removed_at IS NULL
+`
+
+type DeleteAgentCapabilityBindingParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	ID          pgtype.UUID `json:"id"`
+	Revision    int64       `json:"revision"`
+}
+
+func (q *Queries) DeleteAgentCapabilityBinding(ctx context.Context, arg DeleteAgentCapabilityBindingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAgentCapabilityBinding,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.ID,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAgentCapabilityBindingsByPluginInstallation = `-- name: DeleteAgentCapabilityBindingsByPluginInstallation :exec
+UPDATE agent_capability_binding
+SET enabled = FALSE, removed_at = now(), revocation_generation = revocation_generation + 1,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND provider IN ('plugin_hook', 'plugin_mcp')
+  AND (provider_id = $2 OR provider_id LIKE $2 || ':%') AND removed_at IS NULL
+`
+
+type DeleteAgentCapabilityBindingsByPluginInstallationParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ProviderID  string      `json:"provider_id"`
+}
+
+func (q *Queries) DeleteAgentCapabilityBindingsByPluginInstallation(ctx context.Context, arg DeleteAgentCapabilityBindingsByPluginInstallationParams) error {
+	_, err := q.db.Exec(ctx, deleteAgentCapabilityBindingsByPluginInstallation, arg.WorkspaceID, arg.ProviderID)
+	return err
+}
+
+const deleteAgentCapabilityBindingsByProvider = `-- name: DeleteAgentCapabilityBindingsByProvider :exec
+UPDATE agent_capability_binding
+SET enabled = FALSE, removed_at = now(), revocation_generation = revocation_generation + 1,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND provider = $2 AND provider_id = $3 AND removed_at IS NULL
+`
+
+type DeleteAgentCapabilityBindingsByProviderParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Provider    string      `json:"provider"`
+	ProviderID  string      `json:"provider_id"`
+}
+
+func (q *Queries) DeleteAgentCapabilityBindingsByProvider(ctx context.Context, arg DeleteAgentCapabilityBindingsByProviderParams) error {
+	_, err := q.db.Exec(ctx, deleteAgentCapabilityBindingsByProvider, arg.WorkspaceID, arg.Provider, arg.ProviderID)
+	return err
+}
+
+const deleteAgentCapabilityBindingsByWorkspace = `-- name: DeleteAgentCapabilityBindingsByWorkspace :exec
+DELETE FROM agent_capability_binding WHERE workspace_id = $1
+`
+
+func (q *Queries) DeleteAgentCapabilityBindingsByWorkspace(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAgentCapabilityBindingsByWorkspace, workspaceID)
+	return err
 }
 
 const deleteExpiredPluginInvocations = `-- name: DeleteExpiredPluginInvocations :execrows
@@ -498,6 +643,63 @@ func (q *Queries) DisablePluginHookSchedules(ctx context.Context, installationID
 	return err
 }
 
+const getAgentCapabilityBinding = `-- name: GetAgentCapabilityBinding :one
+SELECT id, workspace_id, agent_id, provider, provider_id, provider_version, provider_digest, capability_key, tool_allowlist, schema_digests, enabled, revision, bound_by, created_at, updated_at, removed_at, revocation_generation FROM agent_capability_binding
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3
+`
+
+type GetAgentCapabilityBindingParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetAgentCapabilityBinding(ctx context.Context, arg GetAgentCapabilityBindingParams) (AgentCapabilityBinding, error) {
+	row := q.db.QueryRow(ctx, getAgentCapabilityBinding, arg.WorkspaceID, arg.AgentID, arg.ID)
+	var i AgentCapabilityBinding
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.Provider,
+		&i.ProviderID,
+		&i.ProviderVersion,
+		&i.ProviderDigest,
+		&i.CapabilityKey,
+		&i.ToolAllowlist,
+		&i.SchemaDigests,
+		&i.Enabled,
+		&i.Revision,
+		&i.BoundBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RemovedAt,
+		&i.RevocationGeneration,
+	)
+	return i, err
+}
+
+const getAgentCapabilityExecutionSnapshot = `-- name: GetAgentCapabilityExecutionSnapshot :one
+SELECT id, workspace_id, agent_id, runtime_id, task_id, revision, digest, entries, created_at FROM agent_capability_execution_snapshot WHERE task_id = $1
+`
+
+func (q *Queries) GetAgentCapabilityExecutionSnapshot(ctx context.Context, taskID pgtype.UUID) (AgentCapabilityExecutionSnapshot, error) {
+	row := q.db.QueryRow(ctx, getAgentCapabilityExecutionSnapshot, taskID)
+	var i AgentCapabilityExecutionSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.RuntimeID,
+		&i.TaskID,
+		&i.Revision,
+		&i.Digest,
+		&i.Entries,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPluginHookSchedule = `-- name: GetPluginHookSchedule :one
 SELECT id, installation_id, workspace_id, hook_key, cron_expression, timezone, generation, activated_at, next_run_at, enabled, created_at, updated_at FROM plugin_hook_schedule WHERE id = $1
 `
@@ -523,7 +725,7 @@ func (q *Queries) GetPluginHookSchedule(ctx context.Context, id pgtype.UUID) (Pl
 }
 
 const getPluginInstallation = `-- name: GetPluginInstallation :one
-SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id FROM plugin_installation WHERE id = $1
+SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation FROM plugin_installation WHERE id = $1
 `
 
 func (q *Queries) GetPluginInstallation(ctx context.Context, id pgtype.UUID) (PluginInstallation, error) {
@@ -545,12 +747,37 @@ func (q *Queries) GetPluginInstallation(ctx context.Context, id pgtype.UUID) (Pl
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
 
+const getPluginInstallationAuthorizationState = `-- name: GetPluginInstallationAuthorizationState :one
+SELECT enabled, granted_scopes, authorization_generation
+FROM plugin_installation
+WHERE workspace_id = $1 AND id = $2
+`
+
+type GetPluginInstallationAuthorizationStateParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+type GetPluginInstallationAuthorizationStateRow struct {
+	Enabled                 bool   `json:"enabled"`
+	GrantedScopes           []byte `json:"granted_scopes"`
+	AuthorizationGeneration int64  `json:"authorization_generation"`
+}
+
+func (q *Queries) GetPluginInstallationAuthorizationState(ctx context.Context, arg GetPluginInstallationAuthorizationStateParams) (GetPluginInstallationAuthorizationStateRow, error) {
+	row := q.db.QueryRow(ctx, getPluginInstallationAuthorizationState, arg.WorkspaceID, arg.ID)
+	var i GetPluginInstallationAuthorizationStateRow
+	err := row.Scan(&i.Enabled, &i.GrantedScopes, &i.AuthorizationGeneration)
+	return i, err
+}
+
 const getPluginInstallationByTokenHash = `-- name: GetPluginInstallationByTokenHash :one
-SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id FROM plugin_installation WHERE token_hash = $1
+SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation FROM plugin_installation WHERE token_hash = $1
 `
 
 // Looked up by hash, so the plaintext token exists only in the caller's request.
@@ -573,6 +800,7 @@ func (q *Queries) GetPluginInstallationByTokenHash(ctx context.Context, tokenHas
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -695,7 +923,7 @@ func (q *Queries) GetPluginStorageValue(ctx context.Context, arg GetPluginStorag
 }
 
 const getWorkspacePluginInstallation = `-- name: GetWorkspacePluginInstallation :one
-SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id FROM plugin_installation
+SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation FROM plugin_installation
 WHERE workspace_id = $1 AND id = $2
 `
 
@@ -723,12 +951,13 @@ func (q *Queries) GetWorkspacePluginInstallation(ctx context.Context, arg GetWor
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
 
 const getWorkspacePluginInstallationByKey = `-- name: GetWorkspacePluginInstallationByKey :one
-SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id FROM plugin_installation
+SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation FROM plugin_installation
 WHERE workspace_id = $1 AND plugin_key = $2
 `
 
@@ -756,6 +985,7 @@ func (q *Queries) GetWorkspacePluginInstallationByKey(ctx context.Context, arg G
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -835,6 +1065,104 @@ func (q *Queries) GetWorkspacePluginPackageVersion(ctx context.Context, arg GetW
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAgentCapabilityBindings = `-- name: ListAgentCapabilityBindings :many
+SELECT id, workspace_id, agent_id, provider, provider_id, provider_version, provider_digest, capability_key, tool_allowlist, schema_digests, enabled, revision, bound_by, created_at, updated_at, removed_at, revocation_generation FROM agent_capability_binding
+WHERE workspace_id = $1 AND agent_id = $2 AND removed_at IS NULL
+ORDER BY provider, provider_id, capability_key
+`
+
+type ListAgentCapabilityBindingsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+func (q *Queries) ListAgentCapabilityBindings(ctx context.Context, arg ListAgentCapabilityBindingsParams) ([]AgentCapabilityBinding, error) {
+	rows, err := q.db.Query(ctx, listAgentCapabilityBindings, arg.WorkspaceID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentCapabilityBinding{}
+	for rows.Next() {
+		var i AgentCapabilityBinding
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AgentID,
+			&i.Provider,
+			&i.ProviderID,
+			&i.ProviderVersion,
+			&i.ProviderDigest,
+			&i.CapabilityKey,
+			&i.ToolAllowlist,
+			&i.SchemaDigests,
+			&i.Enabled,
+			&i.Revision,
+			&i.BoundBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RemovedAt,
+			&i.RevocationGeneration,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnabledAgentCapabilityBindings = `-- name: ListEnabledAgentCapabilityBindings :many
+SELECT id, workspace_id, agent_id, provider, provider_id, provider_version, provider_digest, capability_key, tool_allowlist, schema_digests, enabled, revision, bound_by, created_at, updated_at, removed_at, revocation_generation FROM agent_capability_binding
+WHERE workspace_id = $1 AND agent_id = $2 AND enabled = TRUE AND removed_at IS NULL
+ORDER BY provider, provider_id, capability_key
+`
+
+type ListEnabledAgentCapabilityBindingsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+func (q *Queries) ListEnabledAgentCapabilityBindings(ctx context.Context, arg ListEnabledAgentCapabilityBindingsParams) ([]AgentCapabilityBinding, error) {
+	rows, err := q.db.Query(ctx, listEnabledAgentCapabilityBindings, arg.WorkspaceID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentCapabilityBinding{}
+	for rows.Next() {
+		var i AgentCapabilityBinding
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.AgentID,
+			&i.Provider,
+			&i.ProviderID,
+			&i.ProviderVersion,
+			&i.ProviderDigest,
+			&i.CapabilityKey,
+			&i.ToolAllowlist,
+			&i.SchemaDigests,
+			&i.Enabled,
+			&i.Revision,
+			&i.BoundBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RemovedAt,
+			&i.RevocationGeneration,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEnabledPluginHookSchedules = `-- name: ListEnabledPluginHookSchedules :many
@@ -1140,7 +1468,7 @@ func (q *Queries) ListPluginStorageKeys(ctx context.Context, arg ListPluginStora
 }
 
 const listWorkspacePluginInstallations = `-- name: ListWorkspacePluginInstallations :many
-SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id FROM plugin_installation
+SELECT id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation FROM plugin_installation
 WHERE workspace_id = $1
 ORDER BY created_at ASC
 `
@@ -1170,6 +1498,7 @@ func (q *Queries) ListWorkspacePluginInstallations(ctx context.Context, workspac
 			&i.TokenRotatedAt,
 			&i.McpApprovals,
 			&i.PackageVersionID,
+			&i.AuthorizationGeneration,
 		); err != nil {
 			return nil, err
 		}
@@ -1235,6 +1564,17 @@ func (q *Queries) LockPluginPackageKey(ctx context.Context, dollar_1 string) err
 	return err
 }
 
+const normalizeAgentCapabilityExecutionPayload = `-- name: NormalizeAgentCapabilityExecutionPayload :one
+SELECT $1::jsonb
+`
+
+func (q *Queries) NormalizeAgentCapabilityExecutionPayload(ctx context.Context, entries []byte) ([]byte, error) {
+	row := q.db.QueryRow(ctx, normalizeAgentCapabilityExecutionPayload, entries)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const reactivatePluginHookSchedule = `-- name: ReactivatePluginHookSchedule :one
 UPDATE plugin_hook_schedule
 SET enabled = TRUE,
@@ -1274,12 +1614,45 @@ func (q *Queries) ReactivatePluginHookSchedule(ctx context.Context, arg Reactiva
 	return i, err
 }
 
+const setAgentCapabilityBindingEnabled = `-- name: SetAgentCapabilityBindingEnabled :execrows
+UPDATE agent_capability_binding
+SET enabled = $4,
+    revocation_generation = revocation_generation + CASE WHEN enabled AND NOT $4 THEN 1 ELSE 0 END,
+    revision = revision + 1,
+    updated_at = now()
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3 AND revision = $5 AND removed_at IS NULL
+`
+
+type SetAgentCapabilityBindingEnabledParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+	ID          pgtype.UUID `json:"id"`
+	Enabled     bool        `json:"enabled"`
+	Revision    int64       `json:"revision"`
+}
+
+func (q *Queries) SetAgentCapabilityBindingEnabled(ctx context.Context, arg SetAgentCapabilityBindingEnabledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAgentCapabilityBindingEnabled,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.ID,
+		arg.Enabled,
+		arg.Revision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPluginInstallationEnabled = `-- name: SetPluginInstallationEnabled :one
 UPDATE plugin_installation
 SET enabled = $2,
+    authorization_generation = authorization_generation + CASE
+        WHEN enabled AND NOT $2 THEN 1 ELSE 0 END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id
+RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation
 `
 
 type SetPluginInstallationEnabledParams struct {
@@ -1306,6 +1679,7 @@ func (q *Queries) SetPluginInstallationEnabled(ctx context.Context, arg SetPlugi
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -1328,18 +1702,33 @@ func (q *Queries) SetPluginInstallationToken(ctx context.Context, arg SetPluginI
 
 const setPluginMCPApprovals = `-- name: SetPluginMCPApprovals :one
 UPDATE plugin_installation
-SET mcp_approvals = $2, updated_at = now()
+SET mcp_approvals = $2,
+    authorization_generation = authorization_generation + CASE
+        WHEN mcp_approvals = $2::jsonb THEN 0 ELSE 1 END,
+    updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id
+  AND version = $3
+  AND manifest = $4::jsonb
+  AND authorization_generation = $5
+RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation
 `
 
 type SetPluginMCPApprovalsParams struct {
-	ID           pgtype.UUID `json:"id"`
-	McpApprovals []byte      `json:"mcp_approvals"`
+	ID                      pgtype.UUID `json:"id"`
+	McpApprovals            []byte      `json:"mcp_approvals"`
+	Version                 string      `json:"version"`
+	Manifest                []byte      `json:"manifest"`
+	AuthorizationGeneration int64       `json:"authorization_generation"`
 }
 
 func (q *Queries) SetPluginMCPApprovals(ctx context.Context, arg SetPluginMCPApprovalsParams) (PluginInstallation, error) {
-	row := q.db.QueryRow(ctx, setPluginMCPApprovals, arg.ID, arg.McpApprovals)
+	row := q.db.QueryRow(ctx, setPluginMCPApprovals,
+		arg.ID,
+		arg.McpApprovals,
+		arg.Version,
+		arg.Manifest,
+		arg.AuthorizationGeneration,
+	)
 	var i PluginInstallation
 	err := row.Scan(
 		&i.ID,
@@ -1357,6 +1746,7 @@ func (q *Queries) SetPluginMCPApprovals(ctx context.Context, arg SetPluginMCPApp
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -1435,7 +1825,7 @@ UPDATE plugin_installation
 SET config = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id
+RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation
 `
 
 type UpdatePluginInstallationConfigParams struct {
@@ -1462,6 +1852,7 @@ func (q *Queries) UpdatePluginInstallationConfig(ctx context.Context, arg Update
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -1473,9 +1864,11 @@ SET package_version_id = $2,
     manifest = $4,
     granted_scopes = $5,
     config = $6,
+    authorization_generation = authorization_generation + CASE
+        WHEN version = $3 AND manifest = $4::jsonb AND granted_scopes = $5::jsonb THEN 0 ELSE 1 END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id
+RETURNING id, workspace_id, plugin_key, version, manifest, granted_scopes, config, enabled, installed_by, created_at, updated_at, token_hash, token_rotated_at, mcp_approvals, package_version_id, authorization_generation
 `
 
 type UpdatePluginInstallationManifestParams struct {
@@ -1517,6 +1910,7 @@ func (q *Queries) UpdatePluginInstallationManifest(ctx context.Context, arg Upda
 		&i.TokenRotatedAt,
 		&i.McpApprovals,
 		&i.PackageVersionID,
+		&i.AuthorizationGeneration,
 	)
 	return i, err
 }
@@ -1547,6 +1941,82 @@ func (q *Queries) UpdatePluginPackageName(ctx context.Context, arg UpdatePluginP
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertAgentCapabilityBinding = `-- name: UpsertAgentCapabilityBinding :one
+INSERT INTO agent_capability_binding (
+    workspace_id, agent_id, provider, provider_id, provider_version, provider_digest, capability_key,
+    tool_allowlist, schema_digests, enabled, bound_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (workspace_id, agent_id, provider, provider_id, capability_key)
+DO UPDATE SET
+    provider_version = EXCLUDED.provider_version,
+    provider_digest = EXCLUDED.provider_digest,
+    tool_allowlist = EXCLUDED.tool_allowlist,
+    schema_digests = EXCLUDED.schema_digests,
+    enabled = EXCLUDED.enabled,
+    revocation_generation = agent_capability_binding.revocation_generation + CASE
+        WHEN agent_capability_binding.enabled AND NOT EXCLUDED.enabled THEN 1 ELSE 0 END,
+    removed_at = NULL,
+    bound_by = EXCLUDED.bound_by,
+    revision = agent_capability_binding.revision + 1,
+    updated_at = now()
+WHERE (agent_capability_binding.revision = $12
+   OR (agent_capability_binding.removed_at IS NOT NULL AND $12 = 0))
+RETURNING id, workspace_id, agent_id, provider, provider_id, provider_version, provider_digest, capability_key, tool_allowlist, schema_digests, enabled, revision, bound_by, created_at, updated_at, removed_at, revocation_generation
+`
+
+type UpsertAgentCapabilityBindingParams struct {
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	AgentID         pgtype.UUID `json:"agent_id"`
+	Provider        string      `json:"provider"`
+	ProviderID      string      `json:"provider_id"`
+	ProviderVersion string      `json:"provider_version"`
+	ProviderDigest  string      `json:"provider_digest"`
+	CapabilityKey   string      `json:"capability_key"`
+	ToolAllowlist   []byte      `json:"tool_allowlist"`
+	SchemaDigests   []byte      `json:"schema_digests"`
+	Enabled         bool        `json:"enabled"`
+	BoundBy         pgtype.UUID `json:"bound_by"`
+	Revision        int64       `json:"revision"`
+}
+
+func (q *Queries) UpsertAgentCapabilityBinding(ctx context.Context, arg UpsertAgentCapabilityBindingParams) (AgentCapabilityBinding, error) {
+	row := q.db.QueryRow(ctx, upsertAgentCapabilityBinding,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.Provider,
+		arg.ProviderID,
+		arg.ProviderVersion,
+		arg.ProviderDigest,
+		arg.CapabilityKey,
+		arg.ToolAllowlist,
+		arg.SchemaDigests,
+		arg.Enabled,
+		arg.BoundBy,
+		arg.Revision,
+	)
+	var i AgentCapabilityBinding
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.AgentID,
+		&i.Provider,
+		&i.ProviderID,
+		&i.ProviderVersion,
+		&i.ProviderDigest,
+		&i.CapabilityKey,
+		&i.ToolAllowlist,
+		&i.SchemaDigests,
+		&i.Enabled,
+		&i.Revision,
+		&i.BoundBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RemovedAt,
+		&i.RevocationGeneration,
 	)
 	return i, err
 }

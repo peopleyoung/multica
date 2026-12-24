@@ -19,7 +19,6 @@ import { AssetFormDialog } from "./asset-form";
 import { AssetAttachmentImportDialog } from "./asset-attachment-import";
 import { AssetUploadDialog, AssetDownloadButton } from "./asset-transfer";
 import { AssetTrainingPanel } from "./asset-training";
-import { AssetAnnotationDialog } from "./asset-annotation";
 
 export function AssetDetail({ assetId }: { assetId: string }) {
   const { t } = useT("assets");
@@ -45,6 +44,18 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
     queryFn: ({ pageParam }) => api.listAssetVersions(wsId, asset.id, pageParam), getNextPageParam: page => page.nextCursor || undefined });
   const files = useInfiniteQuery({ queryKey: [...assetKeys.detail(wsId, asset.id, version.id), "files"], initialPageParam: "",
     queryFn: ({ pageParam }) => api.listAssetFiles(wsId, asset.id, version.id, pageParam), getNextPageParam: page => page.nextCursor || undefined });
+  const workflowLinks = useQuery({
+    queryKey: [...assetKeys.detail(wsId, asset.id, version.id), "workflow-links"],
+    queryFn: () => api.getAssetWorkflowLinks(wsId, asset.id, version.id),
+    enabled: asset.kind === "dataset",
+  });
+  const releaseCandidate = workflowLinks.data?.releaseCandidate?.candidate;
+  const incompleteOutput = workflowLinks.data?.dataOperations.some(operation =>
+    operation.outputVersionId === version.id && operation.status !== "succeeded"
+  );
+  const draft = version.publicationStatus === "draft" && !asset.archivedAt;
+  const canEditDraft = draft && !releaseCandidate && !incompleteOutput;
+  const canPublishDraft = draft && admin && !incompleteOutput && (!releaseCandidate || releaseCandidate.status === "approved");
   const metadata: [string, string | number | null][] = [
     [t($ => $.kind), label(asset.kind)], [t($ => $.owner), members.data?.find(m => m.user_id === asset.ownerId)?.name ?? asset.ownerId],
     [t($ => $.format), version.metadata.format], [t($ => $.task_type), version.metadata.taskType],
@@ -59,11 +70,9 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
       <AppLink href={paths.assets()} className="text-body text-muted-foreground underline underline-offset-4">{t($ => $.back)}</AppLink>
       <AssetStatuses version={version} archived={!!asset.archivedAt} />
       {!asset.archivedAt && <div className="flex flex-wrap gap-2">
-      {version.publicationStatus === "draft" && <AssetFormDialog detail={detail} />}
+      {canEditDraft && <AssetFormDialog detail={detail} />}
       <AssetFormDialog detail={detail} newVersion />
-      {admin && version.publicationStatus === "draft" && <AssetLifecycleAction detail={detail} action="publish" />}
-      {admin && asset.kind === "dataset" && asset.projectId && version.publicationStatus === "published" &&
-        <AssetAnnotationDialog detail={detail} workspaceId={wsId} />}
+      {canPublishDraft && <AssetLifecycleAction detail={detail} action="publish" />}
       {admin && <AssetLifecycleAction detail={detail} action="archive" />}
     </div>}
       {!admin && <p className="text-caption text-muted-foreground">{t($ => $.admin_only)}</p>}
@@ -94,10 +103,30 @@ function AssetDetailBody({ detail }: { detail: Detail }) {
         {detail.relations.length === 0 && <p className="text-body text-muted-foreground">{t($ => $.none)}</p>}
         <ul className="space-y-2 text-body">{detail.relations.map(r => <li key={r.id}>{label(r.kind)}: <AppLink href={paths.assetDetail(r.sourceAssetId, r.sourceVersionId)} className="underline">{r.sourceName} · {r.sourceLabel}</AppLink></li>)}</ul>
       </section>
+      {asset.kind === "dataset" && <section className="space-y-3">
+        <h2 className="text-title-sm font-medium">{t($ => $.workflow)}</h2>
+        {workflowLinks.isPending && <p role="status">{t($ => $.loading)}</p>}
+        {workflowLinks.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => workflowLinks.refetch()}>{t($ => $.retry)}</Button></p>}
+        {workflowLinks.data?.releaseCandidate && <div className="space-y-1 rounded-lg border p-3 text-body">
+          <p>{t($ => $.release_candidate)} · {label(workflowLinks.data.releaseCandidate.candidate.status)}</p>
+          <div className="flex flex-wrap gap-3">
+            <AppLink href={paths.assetDetail(asset.id, workflowLinks.data.releaseCandidate.version.id)} className="underline">{workflowLinks.data.releaseCandidate.version.label}</AppLink>
+            <AppLink href={paths.annotationTask(workflowLinks.data.releaseCandidate.candidate.taskId)} className="underline">{t($ => $.open_annotation_task)}</AppLink>
+          </div>
+          <p className="break-all font-mono text-caption text-muted-foreground">{workflowLinks.data.releaseCandidate.candidate.manifestDigest ?? t($ => $.unknown)}</p>
+        </div>}
+        {workflowLinks.data?.dataOperations.map(operation => <div key={operation.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border p-3 text-body">
+          <span>{t($ => $.data_operation)} · {operation.operation}</span>
+          <span>{label(operation.status)}</span>
+          <span className="font-mono text-caption text-muted-foreground">{operation.id}</span>
+          <AppLink href={paths.assetDetail(asset.id, operation.sourceVersionId)} className="underline">{t($ => $.workflow_source_version)}</AppLink>
+          {operation.outputVersionId && <AppLink href={paths.assetDetail(asset.id, operation.outputVersionId)} className="underline">{t($ => $.output_version)}</AppLink>}
+        </div>)}
+      </section>}
       <AssetTrainingPanel detail={detail} admin={admin} userId={userId} />
       <section className="space-y-3"><div className="flex flex-wrap items-center gap-3"><h2 className="text-title-sm font-medium">{t($ => $.files)}</h2>
-        {version.publicationStatus === "draft" && !asset.archivedAt && storage.data?.enabled && <><AssetUploadDialog detail={detail} storage={storage.data} /><AssetAttachmentImportDialog detail={detail} storage={storage.data} /></>}</div>
-        {version.publicationStatus === "draft" && !asset.archivedAt && storage.isSuccess && !storage.data.enabled && <p className="text-caption text-muted-foreground">{t($ => $.storage_disabled)}</p>}
+        {canEditDraft && storage.data?.enabled && <><AssetUploadDialog detail={detail} storage={storage.data} /><AssetAttachmentImportDialog detail={detail} storage={storage.data} /></>}</div>
+        {canEditDraft && storage.isSuccess && !storage.data.enabled && <p className="text-caption text-muted-foreground">{t($ => $.storage_disabled)}</p>}
         {storage.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => storage.refetch()}>{t($ => $.retry)}</Button></p>}
         {files.isPending && <p role="status">{t($ => $.loading)}</p>}
         {files.isError && <p role="alert">{t($ => $.error)} <Button variant="outline" onClick={() => files.refetch()}>{t($ => $.retry)}</Button></p>}

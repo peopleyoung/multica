@@ -61,6 +61,41 @@ func TestDiscoverPaginatesToolsAndRejectsRepeatedCursors(t *testing.T) {
 	}
 }
 
+func TestDiscoverPreservesManagedAssetMetadata(t *testing.T) {
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		result := any(map[string]any{"protocolVersion": "2025-03-26"})
+		if req.Method == "tools/list" {
+			result = map[string]any{"tools": []any{map[string]any{
+				"name": "transform", "inputSchema": map[string]any{"type": "object"},
+				"_meta": map[string]any{"com.multica/managed-assets": []any{map[string]any{"mode": "async"}}},
+			}}}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	}))
+	defer fixture.Close()
+	t.Setenv(DevOriginsEnv, fixture.URL)
+	tools, _, err := Discover(context.Background(), fixture.URL, nil, nil, nil)
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("Discover = %v, %v", tools, err)
+	}
+	if got := string(tools[0].ManagedAssets); got != `[{"mode":"async"}]` {
+		t.Fatalf("managed metadata = %s", got)
+	}
+}
+
 type staticResolver map[string][]netip.Addr
 
 func (r staticResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {

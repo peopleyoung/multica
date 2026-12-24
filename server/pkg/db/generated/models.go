@@ -63,6 +63,38 @@ type AgentBuilderDraft struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AgentCapabilityBinding struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	AgentID              pgtype.UUID        `json:"agent_id"`
+	Provider             string             `json:"provider"`
+	ProviderID           string             `json:"provider_id"`
+	ProviderVersion      string             `json:"provider_version"`
+	ProviderDigest       string             `json:"provider_digest"`
+	CapabilityKey        string             `json:"capability_key"`
+	ToolAllowlist        []byte             `json:"tool_allowlist"`
+	SchemaDigests        []byte             `json:"schema_digests"`
+	Enabled              bool               `json:"enabled"`
+	Revision             int64              `json:"revision"`
+	BoundBy              pgtype.UUID        `json:"bound_by"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	RemovedAt            pgtype.Timestamptz `json:"removed_at"`
+	RevocationGeneration int64              `json:"revocation_generation"`
+}
+
+type AgentCapabilityExecutionSnapshot struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	RuntimeID   pgtype.UUID        `json:"runtime_id"`
+	TaskID      pgtype.UUID        `json:"task_id"`
+	Revision    int64              `json:"revision"`
+	Digest      string             `json:"digest"`
+	Entries     []byte             `json:"entries"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 // Allow-list of who may invoke a public_to agent (MUL-3963). One row per (agent, target_type, target); targets stack and canInvokeAgent OR-matches. workspace rows store the agent workspace_id in target_id; member rows store the user id; team rows are reserved and inert in V1. Rows only matter when agent.permission_mode = public_to. No DB foreign keys: agent_id / created_by / member target_id relationships are maintained in the application layer (see migration comment).
 type AgentInvocationTarget struct {
 	ID         pgtype.UUID        `json:"id"`
@@ -179,7 +211,6 @@ type AgentTaskQueue struct {
 	CancelledByName           pgtype.Text `json:"cancelled_by_name"`
 	IssueSnapshot             []byte      `json:"issue_snapshot"`
 	NativeModelConfig         []byte      `json:"-"`
-	OntologyBinding           []byte      `json:"ontology_binding"`
 }
 
 type AgentToLabel struct {
@@ -188,12 +219,127 @@ type AgentToLabel struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-type AnnotationDataset struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ProjectID   pgtype.UUID `json:"project_id"`
-	AssetID     pgtype.UUID `json:"asset_id"`
-	VersionID   pgtype.UUID `json:"version_id"`
-	Records     []byte      `json:"records"`
+type AgentToolInvocationAudit struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	TaskID               pgtype.UUID        `json:"task_id"`
+	AgentID              pgtype.UUID        `json:"agent_id"`
+	RuntimeID            pgtype.UUID        `json:"runtime_id"`
+	OriginatorUserID     pgtype.UUID        `json:"originator_user_id"`
+	CapabilitySnapshotID pgtype.UUID        `json:"capability_snapshot_id"`
+	BindingID            pgtype.UUID        `json:"binding_id"`
+	Provider             string             `json:"provider"`
+	ProviderID           string             `json:"provider_id"`
+	ProviderVersion      string             `json:"provider_version"`
+	ProviderDigest       string             `json:"provider_digest"`
+	InstallationID       pgtype.UUID        `json:"installation_id"`
+	CapabilityKey        string             `json:"capability_key"`
+	ToolName             string             `json:"tool_name"`
+	SchemaDigest         string             `json:"schema_digest"`
+	InputDigest          string             `json:"input_digest"`
+	ResultDigest         pgtype.Text        `json:"result_digest"`
+	Outcome              string             `json:"outcome"`
+	ErrorCode            string             `json:"error_code"`
+	DurationMs           int64              `json:"duration_ms"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
+type AnnotationReleasePreparation struct {
+	ID                         pgtype.UUID        `json:"id"`
+	WorkspaceID                pgtype.UUID        `json:"workspace_id"`
+	AnnotationTaskID           pgtype.UUID        `json:"annotation_task_id"`
+	AnnotationTaskRevision     int64              `json:"annotation_task_revision"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	OriginAgentTaskID          pgtype.UUID        `json:"origin_agent_task_id"`
+	OriginCapabilitySnapshotID pgtype.UUID        `json:"origin_capability_snapshot_id"`
+	SourceManifestDigest       string             `json:"source_manifest_digest"`
+	AnnotationSnapshotDigest   string             `json:"annotation_snapshot_digest"`
+	ValidationReportID         pgtype.UUID        `json:"validation_report_id"`
+	Status                     string             `json:"status"`
+	Progress                   []byte             `json:"progress"`
+	ErrorCode                  string             `json:"error_code"`
+	Attempts                   int32              `json:"attempts"`
+	LeaseToken                 pgtype.UUID        `json:"lease_token"`
+	LeaseUntil                 pgtype.Timestamptz `json:"lease_until"`
+	CandidateID                pgtype.UUID        `json:"candidate_id"`
+	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	ArchiveCheckpoint          []byte             `json:"archive_checkpoint"`
+}
+
+type AnnotationSubmission struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	TaskID        pgtype.UUID        `json:"task_id"`
+	ItemID        pgtype.UUID        `json:"item_id"`
+	Revision      int64              `json:"revision"`
+	SubmittedBy   pgtype.UUID        `json:"submitted_by"`
+	Annotations   []byte             `json:"annotations"`
+	ContentDigest string             `json:"content_digest"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type AnnotationTask struct {
+	ID                         pgtype.UUID        `json:"id"`
+	WorkspaceID                pgtype.UUID        `json:"workspace_id"`
+	AssetID                    pgtype.UUID        `json:"asset_id"`
+	AssetVersionID             pgtype.UUID        `json:"asset_version_id"`
+	SourceManifestDigest       string             `json:"source_manifest_digest"`
+	LabelSchema                []byte             `json:"label_schema"`
+	Instructions               string             `json:"instructions"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	AssigneeID                 pgtype.UUID        `json:"assignee_id"`
+	IdempotencyKey             string             `json:"idempotency_key"`
+	RequestDigest              string             `json:"request_digest"`
+	Status                     string             `json:"status"`
+	Revision                   int64              `json:"revision"`
+	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	OriginAgentTaskID          pgtype.UUID        `json:"origin_agent_task_id"`
+	OriginCapabilitySnapshotID pgtype.UUID        `json:"origin_capability_snapshot_id"`
+}
+
+type AnnotationTaskChangeRequest struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	TaskID         pgtype.UUID        `json:"task_id"`
+	Revision       int64              `json:"revision"`
+	SnapshotDigest string             `json:"snapshot_digest"`
+	Reason         string             `json:"reason"`
+	ReturnedItems  []byte             `json:"returned_items"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type AnnotationTaskItem struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	TaskID             pgtype.UUID        `json:"task_id"`
+	AssetFileID        pgtype.UUID        `json:"asset_file_id"`
+	RelativePath       string             `json:"relative_path"`
+	ContentSha256      string             `json:"content_sha256"`
+	ContentType        string             `json:"content_type"`
+	Ordinal            int64              `json:"ordinal"`
+	ClaimedBy          pgtype.UUID        `json:"claimed_by"`
+	Status             string             `json:"status"`
+	Draft              []byte             `json:"draft"`
+	DraftRevision      int64              `json:"draft_revision"`
+	SubmissionRevision int64              `json:"submission_revision"`
+	Revision           int64              `json:"revision"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AnnotationValidationReport struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	TaskID               pgtype.UUID        `json:"task_id"`
+	SourceManifestDigest string             `json:"source_manifest_digest"`
+	SnapshotDigest       string             `json:"snapshot_digest"`
+	Passed               bool               `json:"passed"`
+	Report               []byte             `json:"report"`
+	CreatedBy            pgtype.UUID        `json:"created_by"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
 type Asset struct {
@@ -879,6 +1025,79 @@ type DaemonToken struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type DataOperationRun struct {
+	ID                         pgtype.UUID        `json:"id"`
+	WorkspaceID                pgtype.UUID        `json:"workspace_id"`
+	AssetID                    pgtype.UUID        `json:"asset_id"`
+	SourceVersionID            pgtype.UUID        `json:"source_version_id"`
+	SourceManifestDigest       string             `json:"source_manifest_digest"`
+	SourceFiles                []byte             `json:"source_files"`
+	OutputVersionID            pgtype.UUID        `json:"output_version_id"`
+	OutputPlan                 []byte             `json:"output_plan"`
+	OutputManifestDigest       pgtype.Text        `json:"output_manifest_digest"`
+	Operation                  string             `json:"operation"`
+	Options                    []byte             `json:"options"`
+	RequestDigest              string             `json:"request_digest"`
+	IdempotencyKey             string             `json:"idempotency_key"`
+	Status                     string             `json:"status"`
+	Revision                   int64              `json:"revision"`
+	Progress                   []byte             `json:"progress"`
+	Report                     []byte             `json:"report"`
+	Attempts                   int32              `json:"attempts"`
+	LeaseToken                 pgtype.UUID        `json:"lease_token"`
+	LeaseUntil                 pgtype.Timestamptz `json:"lease_until"`
+	PauseRequested             bool               `json:"pause_requested"`
+	CancelRequested            bool               `json:"cancel_requested"`
+	Retryable                  bool               `json:"retryable"`
+	ErrorCode                  string             `json:"error_code"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	FinishedAt                 pgtype.Timestamptz `json:"finished_at"`
+	OriginAgentTaskID          pgtype.UUID        `json:"origin_agent_task_id"`
+	OriginCapabilitySnapshotID pgtype.UUID        `json:"origin_capability_snapshot_id"`
+	PluginExecution            []byte             `json:"plugin_execution"`
+	PluginTokenHash            pgtype.Text        `json:"-"`
+	PluginGrantUntil           pgtype.Timestamptz `json:"plugin_grant_until"`
+	PluginDeadlineAt           pgtype.Timestamptz `json:"plugin_deadline_at"`
+}
+
+type DatasetReleaseCandidate struct {
+	ID                         pgtype.UUID        `json:"id"`
+	WorkspaceID                pgtype.UUID        `json:"workspace_id"`
+	AssetID                    pgtype.UUID        `json:"asset_id"`
+	AssetVersionID             pgtype.UUID        `json:"asset_version_id"`
+	AnnotationTaskID           pgtype.UUID        `json:"annotation_task_id"`
+	ValidationReportID         pgtype.UUID        `json:"validation_report_id"`
+	SourceManifestDigest       string             `json:"source_manifest_digest"`
+	AnnotationSnapshotDigest   string             `json:"annotation_snapshot_digest"`
+	CandidateManifestDigest    pgtype.Text        `json:"candidate_manifest_digest"`
+	FrozenRevision             int64              `json:"frozen_revision"`
+	Status                     string             `json:"status"`
+	Revision                   int64              `json:"revision"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	ReviewedBy                 pgtype.UUID        `json:"reviewed_by"`
+	DecisionReason             string             `json:"decision_reason"`
+	ReviewedAt                 pgtype.Timestamptz `json:"reviewed_at"`
+	PublishedRevision          pgtype.Int8        `json:"published_revision"`
+	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	OriginAgentTaskID          pgtype.UUID        `json:"-"`
+	OriginCapabilitySnapshotID pgtype.UUID        `json:"-"`
+	AnnotationTaskRevision     pgtype.Int8        `json:"-"`
+}
+
+type DatasetReleaseCandidateEvent struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	CandidateID pgtype.UUID        `json:"candidate_id"`
+	Revision    int64              `json:"revision"`
+	Action      string             `json:"action"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	Details     []byte             `json:"details"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type DingtalkBotIdentity struct {
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
 	InstallationID   pgtype.UUID        `json:"installation_id"`
@@ -1443,36 +1662,6 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
-type NuwaAgentConfig struct {
-	WorkspaceID       pgtype.UUID `json:"workspace_id"`
-	AgentID           pgtype.UUID `json:"agent_id"`
-	ExtractionEnabled bool        `json:"extraction_enabled"`
-	Binding           []byte      `json:"binding"`
-	Revision          pgtype.UUID `json:"revision"`
-}
-
-type NuwaExtraction struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	ChatSessionID    pgtype.UUID        `json:"chat_session_id"`
-	ProjectID        pgtype.UUID        `json:"project_id"`
-	CreatorID        pgtype.UUID        `json:"creator_id"`
-	Domain           string             `json:"domain"`
-	EngineVersion    string             `json:"engine_version"`
-	EmbeddingConfig  []byte             `json:"-"`
-	Dimensions       int32              `json:"dimensions"`
-	Materials        []byte             `json:"materials"`
-	Stage            string             `json:"stage"`
-	Revision         int32              `json:"revision"`
-	Result           []byte             `json:"result"`
-	Candidate        []byte             `json:"candidate"`
-	PublishedCatalog []byte             `json:"published_catalog"`
-	PublishedBy      pgtype.UUID        `json:"published_by"`
-	PublishedAt      pgtype.Timestamptz `json:"published_at"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	Decisions        []byte             `json:"decisions"`
-}
-
 type PersonalAccessToken struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`
@@ -1511,21 +1700,22 @@ type PluginHookSchedule struct {
 }
 
 type PluginInstallation struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	PluginKey        string             `json:"plugin_key"`
-	Version          string             `json:"version"`
-	Manifest         []byte             `json:"manifest"`
-	GrantedScopes    []byte             `json:"granted_scopes"`
-	Config           []byte             `json:"config"`
-	Enabled          bool               `json:"enabled"`
-	InstalledBy      pgtype.UUID        `json:"installed_by"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	TokenHash        pgtype.Text        `json:"token_hash"`
-	TokenRotatedAt   pgtype.Timestamptz `json:"token_rotated_at"`
-	McpApprovals     []byte             `json:"mcp_approvals"`
-	PackageVersionID pgtype.UUID        `json:"package_version_id"`
+	ID                      pgtype.UUID        `json:"id"`
+	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
+	PluginKey               string             `json:"plugin_key"`
+	Version                 string             `json:"version"`
+	Manifest                []byte             `json:"manifest"`
+	GrantedScopes           []byte             `json:"granted_scopes"`
+	Config                  []byte             `json:"config"`
+	Enabled                 bool               `json:"enabled"`
+	InstalledBy             pgtype.UUID        `json:"installed_by"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	TokenHash               pgtype.Text        `json:"token_hash"`
+	TokenRotatedAt          pgtype.Timestamptz `json:"token_rotated_at"`
+	McpApprovals            []byte             `json:"mcp_approvals"`
+	PackageVersionID        pgtype.UUID        `json:"package_version_id"`
+	AuthorizationGeneration int64              `json:"authorization_generation"`
 }
 
 type PluginInvocation struct {
@@ -2120,7 +2310,6 @@ type WorkspaceModel struct {
 	Enabled         bool               `json:"enabled"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	Purpose         string             `json:"purpose"`
 }
 
 type WorkspaceShareLink struct {

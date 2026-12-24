@@ -1,14 +1,11 @@
 {
-  "annotation": {
-    "register": "Register annotation dataset",
-    "manifest_help": "Upload a JSON manifest with the labeling specification and relative image paths in this asset version.",
-    "manifest": "Annotation manifest",
-    "example": "Example manifest",
-    "registered": "Dataset registered for annotation.",
-    "invalid": "Select a valid annotation manifest.",
-    "missing_image": "Image is not declared in this asset version: {{path}}"
-  },
   "title": "Assets",
+  "workflow": "Annotation and processing",
+  "release_candidate": "Annotation candidate",
+  "open_annotation_task": "Open annotation task",
+  "data_operation": "Data operation",
+  "workflow_source_version": "Source version",
+  "output_version": "Output version",
   "create": "Register asset",
   "name": "Name",
   "kind": "Type",

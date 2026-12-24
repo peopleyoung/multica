@@ -11,8 +11,8 @@ import (
 // boundary. Browser sessions use the separate, session-authenticated bridge
 // route; the public /v1 contract accepts only installation and callback tokens.
 //
-// Prefix matching is only routing. The Action handler still resolves the token
-// against its store and rejects an invalid or expired credential.
+// Prefix matching is only routing. Each handler still resolves the token
+// against its own store and rejects an invalid or expired credential.
 func PluginBearerOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !IsPluginBearerToken(BearerToken(r)) {
@@ -43,5 +43,5 @@ func BearerToken(r *http.Request) string {
 // handler a moment later. Deciding by prefix keeps a plugin token from being
 // tried against the PAT cache and a PAT from being tried against installations.
 func IsPluginBearerToken(token string) bool {
-	return strings.HasPrefix(token, "mpi_") || strings.HasPrefix(token, "mpc_")
+	return strings.HasPrefix(token, "mpi_") || strings.HasPrefix(token, "mpc_") || strings.HasPrefix(token, "mdat_")
 }

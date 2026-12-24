@@ -5,16 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/pkg/harness"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-func inlineHarnessText(a harnessAttachmentData) bool {
-	return len(a.Data) <= 65536 && utf8.Valid(a.Data) && !strings.ContainsRune(string(a.Data), '\x00') && (strings.HasPrefix(a.ContentType, "text/") || a.ContentType == "application/json" || a.ContentType == "application/xml")
+func inlineHarnessText(a harness.Attachment) bool {
+	return !a.DownloadOnly && len(a.Data) <= harness.MaxInlineTextBytes && utf8.Valid(a.Data) && !strings.ContainsRune(string(a.Data), '\x00') && harness.InlineTextType(a.ContentType)
 }
 
 // os.Root confines product file transfer to the work directory, including
@@ -26,10 +30,6 @@ func downloadHarnessAttachment(ctx context.Context, run *Client, task Task, work
 	}
 	if json.Unmarshal(raw, &args) != nil || !filepath.IsLocal(args.Path) {
 		return nil, errors.New("invalid download path")
-	}
-	a, err := run.harnessAttachment(ctx, task, args.ID)
-	if err != nil {
-		return nil, err
 	}
 	root, err := os.OpenRoot(workDir)
 	if err != nil {
@@ -43,13 +43,28 @@ func downloadHarnessAttachment(ctx context.Context, run *Client, task Task, work
 	if err != nil {
 		return nil, err
 	}
-	_, err = file.Write(a.Data)
+	var size int64
+	var contentType string
+	var stream responseDecoder = func(resp *http.Response, body io.Reader) error {
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/octet-stream" ||
+			resp.ContentLength < 0 || resp.ContentLength > protocol.MaxAttachmentBytes {
+			return errors.New("invalid attachment download response")
+		}
+		contentType = resp.Header.Get("X-Multica-Attachment-Content-Type")
+		var copyErr error
+		size, copyErr = io.CopyN(file, body, resp.ContentLength)
+		return copyErr
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	client := &http.Client{Transport: run.client.Transport, CheckRedirect: run.client.CheckRedirect}
+	err = run.postJSONVia(ctx, client, "/api/daemon/tasks/"+task.ID+"/harness/attachment", attachmentRequest(task, args.ID, harness.AttachmentDownload), stream)
 	err = errors.Join(err, file.Close())
 	if err != nil {
 		_ = root.Remove(args.Path)
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"path": args.Path, "bytes": len(a.Data), "content_type": a.ContentType})
+	return json.Marshal(map[string]any{"path": args.Path, "bytes": size, "content_type": contentType})
 }
 
 func uploadHarnessArtifact(ctx context.Context, run *Client, base string, task Task, env map[string]string, workDir string, raw []byte) ([]byte, error) {

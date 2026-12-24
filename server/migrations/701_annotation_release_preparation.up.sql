@@ -1,0 +1,22 @@
+CREATE TABLE annotation_release_preparation (
+    id UUID NOT NULL,
+    workspace_id UUID NOT NULL,
+    annotation_task_id UUID NOT NULL,
+    annotation_task_revision BIGINT NOT NULL CHECK (annotation_task_revision > 0),
+    created_by UUID NOT NULL,
+    origin_agent_task_id UUID,
+    origin_capability_snapshot_id UUID,
+    source_manifest_digest TEXT NOT NULL CHECK (source_manifest_digest ~ '^[0-9a-f]{64}$'),
+    annotation_snapshot_digest TEXT NOT NULL CHECK (annotation_snapshot_digest ~ '^[0-9a-f]{64}$'),
+    validation_report_id UUID NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed')),
+    progress JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(progress) = 'object'),
+    error_code TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    lease_token UUID,
+    lease_until TIMESTAMPTZ,
+    candidate_id UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((origin_agent_task_id IS NULL) = (origin_capability_snapshot_id IS NULL))
+);

@@ -356,7 +356,7 @@ func (h *Handler) InitiateListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	resolvedRuntimeID := uuidToString(rt.ID)
 	if rt.Provider == "native" {
-		rows, err := h.Queries.ListWorkspaceChatModels(r.Context(), rt.WorkspaceID)
+		rows, err := h.Queries.ListWorkspaceModels(r.Context(), rt.WorkspaceID)
 		if err != nil {
 			writeError(w, 500, "cannot list workspace models")
 			return

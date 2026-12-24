@@ -82,6 +82,9 @@ backend:
   # leader-elected workload split — increase this only if you actually
   # need horizontal scale of the API/WS server.
   replicas: 1
+  # Shared maximum across native data-operation and annotation-release workers.
+  # Raise this only after measuring CPU and memory under the target workload.
+  datasetWorkerConcurrency: 1
   uploads:
     persistence:
       # When true (default) the chart provisions a PersistentVolumeClaim for

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/multica-ai/multica/server/pkg/harness"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 func TestHarnessIssueWorkflowUsesUpdateMethod(t *testing.T) {
@@ -251,7 +252,13 @@ func TestHarnessPlatformFilesStayWithinWorkspace(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if r.URL.Path == "/api/daemon/tasks/task/harness/attachment" {
-			json.NewEncoder(w).Encode(harnessAttachmentData{Filename: "document.pdf", ContentType: "application/pdf", Data: []byte("original")})
+			var req harness.AttachmentRequest
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Mode != "download" || req.ID != "attachment" {
+				t.Error("expected download request")
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("X-Multica-Attachment-Content-Type", "application/pdf")
+			w.Write([]byte("original"))
 			return
 		}
 		if r.URL.Path != "/api/upload-file" {
@@ -306,10 +313,10 @@ func TestHarnessPlatformFilesStayWithinWorkspace(t *testing.T) {
 			t.Fatal("symlink escaped workspace")
 		}
 	}
-	if calls != 4 {
+	if calls != 2 {
 		t.Fatalf("unexpected network operations %d", calls)
 	}
-	if inlineHarnessText(harnessAttachmentData{ContentType: "application/pdf", Data: []byte("binary")}) || inlineHarnessText(harnessAttachmentData{ContentType: "text/plain", Data: []byte{255}}) {
+	if inlineHarnessText(harness.Attachment{ContentType: "application/pdf", Data: []byte("binary")}) || inlineHarnessText(harness.Attachment{ContentType: "text/plain", Data: []byte{255}}) {
 		t.Fatal("binary file treated as UTF-8 text")
 	}
 }
@@ -351,5 +358,72 @@ func TestHarnessCommentReplyParentValidation(t *testing.T) {
 	}
 	if calls != 4 {
 		t.Fatalf("accepted writes count=%d", calls)
+	}
+}
+
+func TestHarnessArchiveInputAndDownload(t *testing.T) {
+	const size = 92494132
+	task := Task{ID: "task", Attempt: 2, DispatchedAt: "2026-12-14T00:00:00Z"}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req harness.AttachmentRequest
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Claim.Attempt != task.Attempt || req.Claim.DispatchedAt != task.DispatchedAt {
+			t.Error("lost task claim")
+			w.WriteHeader(403)
+			return
+		}
+		switch req.Mode {
+		case "input":
+			if req.ID == "malformed" {
+				w.Write([]byte("{}"))
+				return
+			}
+			json.NewEncoder(w).Encode(harness.Attachment{ID: req.ID, Filename: "data.zip", ContentType: "application/zip", DownloadOnly: true})
+		case "download":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("X-Multica-Attachment-Content-Type", "application/zip")
+			w.Header().Set("Content-Length", fmt.Sprint(size))
+			if req.ID == "short" {
+				w.Write([]byte("PK"))
+				return
+			}
+			if req.ID == "oversized" {
+				w.Header().Set("Content-Length", fmt.Sprint(protocol.MaxAttachmentBytes+1))
+				w.WriteHeader(200)
+				return
+			}
+			block := make([]byte, 32768)
+			for left := size; left > 0; left -= len(block) {
+				if _, err := w.Write(block[:min(left, len(block))]); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		default:
+			t.Errorf("unexpected request mode %q", req.Mode)
+			w.WriteHeader(403)
+		}
+	}))
+	defer api.Close()
+	client := NewClient(api.URL)
+	if _, err := client.harnessAttachment(t.Context(), task, "malformed"); err == nil {
+		t.Fatal("accepted missing metadata")
+	}
+	input, err := client.harnessAttachment(t.Context(), task, "zip")
+	if err != nil || !input.DownloadOnly || inlineHarnessText(input) {
+		t.Fatalf("archive input: %+v %v", input, err)
+	}
+	root := t.TempDir()
+	for _, id := range []string{"short", "oversized", "zip"} {
+		result, err := downloadHarnessAttachment(t.Context(), client, task, root, []byte(fmt.Sprintf(`{"id":%q,"path":"data.zip"}`, id)))
+		info, statErr := os.Stat(filepath.Join(root, "data.zip"))
+		if id != "zip" {
+			if err == nil || !os.IsNotExist(statErr) {
+				t.Fatalf("%s: failed download left output: %v %v", id, err, statErr)
+			}
+			continue
+		}
+		if err != nil || statErr != nil || info.Size() != size || !strings.Contains(string(result), "application/zip") {
+			t.Fatalf("download: %s %v %v", result, err, statErr)
+		}
 	}
 }

@@ -3,6 +3,63 @@ import type { Label } from "./label";
 
 export type AgentStatus = "idle" | "working" | "blocked" | "error" | "offline";
 
+export type AgentCapabilityProvider = "plugin_hook" | "plugin_mcp" | "multica";
+
+export interface AgentCapabilityTool {
+  name: string;
+  description: string;
+  schema_digest: string;
+  requires_tools?: string[];
+  managed_assets?: Array<{
+    tool?: string;
+    mode: "sync" | "async";
+    result: "report" | "dataset";
+    arguments: {
+      asset_id: string;
+      version_id: string;
+      file_ids?: string;
+      idempotency_key: string;
+    };
+  }>;
+  required_scopes?: string[];
+}
+
+export interface AgentCapabilityCandidate {
+  provider: AgentCapabilityProvider | string;
+  provider_id: string;
+  provider_version: string;
+  provider_digest: string;
+  capability_key: string;
+  name: string;
+  description: string;
+  tools: AgentCapabilityTool[];
+}
+
+export interface AgentCapabilityBinding {
+  id: string;
+  provider: AgentCapabilityProvider | string;
+  provider_id: string;
+  provider_version: string;
+  provider_digest: string;
+  capability_key: string;
+  tools: string[];
+  schema_digests: Record<string, string>;
+  enabled: boolean;
+  revision: number;
+}
+
+export interface AddAgentCapabilityRequest {
+  provider: AgentCapabilityProvider;
+  provider_id: string;
+  provider_version: string;
+  provider_digest: string;
+  capability_key: string;
+  tools: string[];
+  schema_digests: Record<string, string>;
+  enabled?: boolean;
+  expected_revision: number;
+}
+
 export type AgentRuntimeMode = "local" | "cloud";
 
 export type AgentVisibility = "workspace" | "private";

@@ -14,16 +14,6 @@ if [[ -n "$requested_version" && "$requested_version" != "${MULTICA_BUILD_VERSIO
 fi
 go_version=1.26.9
 go_checksum=42d158b4d8f7b61ac0a830567c940a86098fb7aac52e467a5ebec03ef5cc2f8d
-nuwa_source="${MULTICA_NUWA_BUILD_SOURCE:-$repository_dir/../agent-platform-feature-dsh-nvwa/plugins/dsh-nvwa}"
-node -e '
-  const fs = require("node:fs");
-  const source = process.argv[1];
-  const expected = fs.readFileSync(process.argv[2], "utf8").match(/^const Version = "([^"]+)"$/m)[1];
-  const manifest = JSON.parse(fs.readFileSync(source + "/package.json", "utf8"));
-  if (manifest.name !== "@hdzk/dsh-nuwa" || manifest.version !== expected) {
-    throw new Error("Expected @hdzk/dsh-nuwa " + expected);
-  }
-' "$nuwa_source" "$repository_dir/server/pkg/nuwa/runtime.go"
 
 [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || {
   echo 'This deployment build requires Linux x86_64.' >&2
@@ -74,25 +64,4 @@ mkdir -p "$build_dir/backend/migrations"
 cp -a "$repository_dir/server/migrations/." "$build_dir/backend/migrations/"
 cp "$repository_dir/LICENSE" "$repository_dir/NOTICE" "$repository_dir/docker/entrypoint.sh" "$build_dir/backend/"
 cp "$deployment_dir/Dockerfile.backend" "$build_dir/backend/Dockerfile"
-rm -rf "$build_dir/backend/nuwa-source"
-mkdir -p "$build_dir/backend/nuwa-source"
-tar -C "$nuwa_source" --exclude=__pycache__ -cf - package.json engine mcp ontology \
-  | tar -C "$build_dir/backend/nuwa-source" -xf -
-
-python_image="$(awk '$1 == "FROM" {print $2; exit}' "$deployment_dir/Dockerfile.backend")"
-uv_cache="$(uv cache dir)"
-mkdir -p "$uv_cache"
-rm -rf "$build_dir/backend/nuwa-python"
-mkdir -p "$build_dir/backend/nuwa-python"
-docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$(command -v uv):/usr/local/bin/uv:ro" \
-  -v "$uv_cache:/uv-cache" -e UV_CACHE_DIR=/uv-cache -e UV_LINK_MODE=copy \
-  -v "$repository_dir/server/pkg/nuwa/requirements.lock:/requirements.lock:ro" \
-  -v "$build_dir/backend/nuwa-python:/opt/nuwa-python" \
-  "$python_image" sh -ec '
-    uv venv /opt/nuwa-python
-    uv pip sync --offline --python-platform x86_64-manylinux_2_31 --python /opt/nuwa-python/bin/python /requirements.lock ||
-      uv pip sync --python /opt/nuwa-python/bin/python /requirements.lock
-    uv pip check --python /opt/nuwa-python/bin/python
-  '
 "$deployment_dir/compose.sh" build "$@"

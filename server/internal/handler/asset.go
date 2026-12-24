@@ -17,32 +17,49 @@ func (h *Handler) assets() *service.AssetService {
 	return &service.AssetService{Queries: h.Queries, TxStarter: h.TxStarter}
 }
 func (h *Handler) assetAccess(w http.ResponseWriter, r *http.Request, write, admin bool) (pgtype.UUID, pgtype.UUID, bool) {
+	ws, member, ok := h.assetMemberAccess(w, r, write, admin)
+	return ws, member.UserID, ok
+}
+
+func (h *Handler) assetMemberAccess(w http.ResponseWriter, r *http.Request, write, admin bool) (pgtype.UUID, db.Member, bool) {
 	ws, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "workspace_id")
 	if !ok {
-		return ws, pgtype.UUID{}, false
+		return ws, db.Member{}, false
 	}
-	// Recheck identity at the API boundary, even for a future router that does
-	// not mount workspace middleware. A task can never select another workspace.
-	if r.Header.Get("X-Actor-Source") == "task_token" && r.Header.Get("X-Workspace-ID") != uuidToString(ws) {
-		writeError(w, 403, "task is bound to another workspace")
-		return ws, pgtype.UUID{}, false
+	workspace := uuidToString(ws)
+	userID := requestUserID(r)
+	if write {
+		actor, _ := h.resolveActor(r, userID, workspace)
+		if isMachineCredentialActor(r) || actor == "agent" {
+			writeError(w, 403, "asset writes require a human member")
+			return ws, db.Member{}, false
+		}
 	}
-	m, err := h.getWorkspaceMember(r.Context(), requestUserID(r), uuidToString(ws))
-	if err != nil {
-		writeError(w, 404, "workspace not found")
-		return ws, pgtype.UUID{}, false
+	var member db.Member
+	var err error
+	if r.Header.Get("X-Actor-Source") == "task_token" {
+		task, ok := h.datasetRequestTask(w, r, ws)
+		if !ok {
+			return ws, db.Member{}, false
+		}
+		member, err = h.datasetTaskMember(r.Context(), ws, task)
+		if err != nil {
+			writeError(w, http.StatusForbidden, "run originator is not an authorized workspace member")
+			return ws, db.Member{}, false
+		}
+	} else {
+		member, err = h.getWorkspaceMember(r.Context(), userID, workspace)
+		if err != nil {
+			writeError(w, 404, "workspace not found")
+			return ws, db.Member{}, false
+		}
 	}
-	actor, _ := h.resolveActor(r, requestUserID(r), uuidToString(ws))
-	if write && (isMachineCredentialActor(r) || actor == "agent") {
-		writeError(w, 403, "asset writes require a human member")
-		return ws, pgtype.UUID{}, false
-	}
-	if admin && !roleAllowed(m.Role, "owner", "admin") {
+	if admin && !roleAllowed(member.Role, "owner", "admin") {
 		writeError(w, 403, "only workspace administrators can publish or archive assets")
-		return ws, pgtype.UUID{}, false
+		return ws, db.Member{}, false
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	return ws, m.UserID, true
+	return ws, member, true
 }
 func assetAPIError(w http.ResponseWriter, err error) {
 	switch {
@@ -154,6 +171,51 @@ func (h *Handler) GetAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
+
+func (h *Handler) GetAssetWorkflowLinks(w http.ResponseWriter, r *http.Request) {
+	workspaceID, member, ok := h.assetMemberAccess(w, r, false, false)
+	if !ok {
+		return
+	}
+	asset, ok := h.assetTarget(w, r, workspaceID)
+	if !ok {
+		return
+	}
+	versionID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "versionId"), "version_id")
+	if !ok {
+		return
+	}
+	version, err := h.Queries.GetAssetVersion(r.Context(), db.GetAssetVersionParams{
+		WorkspaceID: workspaceID, AssetID: asset.ID, ID: versionID,
+	})
+	if err != nil {
+		assetAPIError(w, err)
+		return
+	}
+	response := struct {
+		ReleaseCandidate *service.AnnotationReleaseCandidate `json:"release_candidate"`
+		DataOperations   []service.DataOperationResponse     `json:"data_operations"`
+	}{DataOperations: []service.DataOperationResponse{}}
+	if asset.Kind == "dataset" {
+		candidate, candidateErr := h.annotationTasks().ReleaseCandidateForVersion(r.Context(), workspaceID, asset.ID, version.ID)
+		if candidateErr == nil {
+			response.ReleaseCandidate = &candidate
+		} else if !errors.Is(candidateErr, pgx.ErrNoRows) {
+			assetAPIError(w, candidateErr)
+			return
+		}
+		if h.dataOperations() != nil {
+			operations, operationsErr := h.dataOperations().ListForAssetVersion(r.Context(), workspaceID, asset.ID, version.ID, member.UserID, member.Role)
+			if operationsErr != nil {
+				dataOperationAPIError(w, operationsErr)
+				return
+			}
+			response.DataOperations = operations
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 func (h *Handler) ListAssetVersions(w http.ResponseWriter, r *http.Request) {
 	ws, _, ok := h.assetAccess(w, r, false, false)
 	if !ok {

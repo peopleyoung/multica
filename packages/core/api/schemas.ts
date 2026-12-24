@@ -13,12 +13,11 @@ export const ModelCapabilitiesSchema = z.object({
 
 export const WorkspaceModelSchema = z.object({
   id: z.string().min(1), name: z.string(), base_url: z.string(), model: z.string(),
-  purpose: z.enum(["chat", "embedding", "unknown"]).catch("unknown").default("chat"),
   has_api_key: z.boolean().default(false), capabilities: ModelCapabilitiesSchema,
   is_default: z.boolean().default(false), enabled: z.boolean().default(false),
 });
 
-const ModelConnectionStageSchema = z.enum(["runtime", "text", "tool_call", "tool_result", "image_input", "image_result", "embedding", "complete", "unknown"]).catch("unknown").default("unknown");
+const ModelConnectionStageSchema = z.enum(["runtime", "text", "tool_call", "tool_result", "image_input", "image_result", "complete", "unknown"]).catch("unknown").default("unknown");
 
 export const ModelConnectionResultSchema = z.object({
   ok: z.boolean(),
@@ -30,10 +29,10 @@ export const ModelConnectionResultSchema = z.object({
     code: z.string().default("unknown"), duration_ms: z.number().int().nonnegative(),
   })).optional(),
   runtime_version: z.string().optional(),
-  dimensions: z.number().int().positive().optional(),
 }).refine((value) => !value.ok || (value.stage === "complete" && value.code === "ok" && (value.checks?.every((check) => check.ok && check.code === "ok") ?? true)));
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
+  AgentCapabilityBinding,
   AgentBuilderRuntimeSwitch,
   AgentBuilderSession,
   AgentBuilderSessionSummary,
@@ -262,13 +261,89 @@ export const PluginMCPToolSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
   schema_digest: z.string().default(""),
+  managed_assets_digest: z.string().default(""),
   approved: z.boolean().default(false),
   drifted: z.boolean().default(false),
+  managed_assets: z.array(z.object({
+    mode: z.enum(["sync", "async"]).catch("sync"),
+    result: z.enum(["report", "dataset"]).catch("report"),
+    arguments: z.object({
+      asset_id: z.string().default(""),
+      version_id: z.string().default(""),
+      file_ids: z.string().optional(),
+      idempotency_key: z.string().default(""),
+    }).default({ asset_id: "", version_id: "", idempotency_key: "" }),
+  })).optional(),
+  requires_tools: z.array(z.string()).optional(),
+  required_scopes: z.array(z.string()).optional(),
 }).loose();
 
 export const PluginMCPToolListSchema = z.object({
   tools: z.array(PluginMCPToolSchema).default([]),
+  installation_version: z.string().default(""),
+  manifest_digest: z.string().default(""),
+  authorization_generation: z.number().int().nonnegative().default(0),
 }).loose();
+
+export const AgentCapabilityToolSchema = z.object({
+  name: z.string().default(""),
+  description: z.string().default(""),
+  schema_digest: z.string().default(""),
+  requires_tools: z.array(z.string()).optional(),
+  managed_assets: z.array(z.object({
+    tool: z.string().optional(),
+    mode: z.enum(["sync", "async"]).catch("sync"),
+    result: z.enum(["report", "dataset"]).catch("report"),
+    arguments: z.object({
+      asset_id: z.string().default(""),
+      version_id: z.string().default(""),
+      file_ids: z.string().optional(),
+      idempotency_key: z.string().default(""),
+    }).loose(),
+  }).loose()).default([]),
+  required_scopes: z.array(z.string()).optional(),
+}).loose();
+
+export const AgentCapabilityCandidateSchema = z.object({
+  provider: z.string().default("unknown"),
+  provider_id: z.string().default(""),
+  provider_version: z.string().default(""),
+  provider_digest: z.string().default(""),
+  capability_key: z.string().default(""),
+  name: z.string().default(""),
+  description: z.string().default(""),
+  tools: z.array(AgentCapabilityToolSchema).default([]),
+}).loose();
+
+export const AgentCapabilityCatalogSchema = z.array(AgentCapabilityCandidateSchema);
+
+export const AgentCapabilityBindingSchema = z.object({
+  id: z.string().default(""),
+  provider: z.string().default("unknown"),
+  provider_id: z.string().default(""),
+  provider_version: z.string().default(""),
+  provider_digest: z.string().default(""),
+  capability_key: z.string().default(""),
+  tools: z.array(z.string()).default([]),
+  schema_digests: z.record(z.string(), z.string()).default({}),
+  enabled: z.boolean().default(false),
+  revision: z.number().int().nonnegative().default(0),
+}).loose();
+
+export const AgentCapabilityBindingListSchema = z.array(AgentCapabilityBindingSchema);
+
+export const EMPTY_AGENT_CAPABILITY_BINDING: AgentCapabilityBinding = {
+  id: "",
+  provider: "unknown",
+  provider_id: "",
+  provider_version: "",
+  provider_digest: "",
+  capability_key: "",
+  tools: [],
+  schema_digests: {},
+  enabled: false,
+  revision: 0,
+};
 
 export const PluginManifestSummarySchema = z.object({
   key: z.string().default(""),

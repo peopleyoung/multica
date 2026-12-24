@@ -494,6 +494,7 @@
       "unreachable": "无法连接插件的 MCP server。",
       "empty": "该 MCP server 当前没有提供任何工具。",
       "drifted": "schema 已变更",
+      "requires_tool": "依赖工具 {{tool}}",
       "save": "保存批准",
       "approved": "已更新批准的工具。"
     },
@@ -1428,10 +1429,6 @@
     "plugins": "安装后可提供工具、定时 hook 和存储，每个插件单独授权。"
   },
   "models": {
-    "purpose": "模型用途",
-    "purpose_chat": "对话模型",
-    "purpose_embedding": "嵌入模型",
-    "purpose_unknown": "未知用途",
     "api": "API 协议",
     "api_help": "按端点支持的协议选择。部分 GPT 网关的工具调用需要 Responses；API 基础地址无需改变。",
     "title": "模型",
@@ -1470,9 +1467,6 @@
     "save_failed": "无法保存模型",
     "delete_failed": "无法删除模型",
     "connection": {
-      "embedding_wait": "正在测试嵌入接口。",
-      "embedding_success": "向量维度 {{dimensions}}（{{ms}} ms）。",
-      "embedding_invalid": "服务返回了无效向量。",
       "not_passed": "失败",
       "passed": "通过",
       "check_detail": "{{stage}}：{{result}}（{{ms}} 毫秒）。",

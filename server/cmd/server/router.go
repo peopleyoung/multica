@@ -120,6 +120,24 @@ func registerPluginActionRoutes(r chi.Router, h *handler.Handler) {
 	r.Delete(publicapiv1.PathStorageValue, h.DeletePluginStorage)
 }
 
+func registerPluginDataOperationRoutes(r chi.Router, h *handler.Handler) {
+	r.Get("/dataset-runs/{workspaceId}/{runId}", h.GetPluginDataOperation)
+	r.Route("/dataset-runs/{workspaceId}/{runId}", func(r chi.Router) {
+		r.Get("/", h.GetPluginDataOperation)
+		r.Get("/source", h.GetPluginDataOperationSource)
+		r.Get("/source/files/{fileId}", h.GetPluginDataOperationSourceFile)
+		r.Post("/renew", h.RenewPluginDataOperation)
+		r.Post("/outputs", h.DeclarePluginDataOperationOutput)
+		r.Post("/outputs/{fileId}", h.ReservePluginDataOperationOutputUpload)
+		r.Post("/uploads/{uploadId}/start", h.StartPluginDataOperationUpload)
+		r.Put("/uploads/{uploadId}/parts/{partNumber}", h.PutPluginDataOperationUploadPart)
+		r.Post("/uploads/{uploadId}/complete", h.CompletePluginDataOperationUpload)
+		r.Delete("/uploads/{uploadId}", h.CancelPluginDataOperationUpload)
+		r.Post("/finish", h.FinishPluginDataOperation)
+		r.Post("/cancel", h.CancelPluginDataOperation)
+	})
+}
+
 func allowedOrigins() []string {
 	raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	if raw == "" {
@@ -1585,11 +1603,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/tasks/{taskId}/harness/{attempt}/{dispatch}/v1/*", h.HarnessModelProxy)
 		r.Post("/tasks/{taskId}/harness/preannotation/result", h.HarnessSubmitPreannotation)
 		r.Post("/tasks/{taskId}/harness/attachment", h.HarnessReadAttachment)
-		r.Post("/tasks/{taskId}/harness/ontology-tools", h.HarnessOntologyTools)
-		r.Post("/tasks/{taskId}/harness/ontology-read", h.HarnessReadOntology)
-		r.Post("/tasks/{taskId}/harness/ontology-mcp", h.HarnessOntologyRemoteTool)
-		r.Post("/tasks/{taskId}/harness/ontology", h.HarnessOntology)
-		r.Post("/tasks/{taskId}/harness/annotation", h.HarnessAnnotation)
 		r.Post("/deregister", h.DaemonDeregister)
 		r.Post("/heartbeat", h.DaemonHeartbeat)
 		r.Get("/ws", h.DaemonWebSocket)
@@ -1604,6 +1617,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// The broker asks for an mcp hook's credential at connection time, so
 		// a secret never sits in a task record.
 		r.Get("/tasks/{id}/plugin-mcp/{contributionId}/credential", h.ResolvePluginMCPCredential)
+		r.Post("/tasks/{id}/plugin-mcp/{contributionId}/authorize", h.AuthorizePluginMCPTool)
+		r.Post("/tasks/{id}/plugin-mcp/{contributionId}/invocation-audit", h.RecordPluginMCPToolInvocation)
+		r.Post("/tasks/{id}/plugin-mcp/{contributionId}/dispatch-result", h.FinishPluginMCPManagedAssetDispatch)
 
 		r.Post("/runtimes/{runtimeId}/tasks/claim", h.ClaimTaskByRuntime)
 		// Canonical machine-level batch claim (MUL-4257). `/claim` is a
@@ -1643,7 +1659,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	})
 
 	// Public Plugin Action API. This is the stable, globally versioned contract
-	// exposed on the Plugin API origin. It accepts only mpi_/mpc_ bearer tokens;
+	// exposed on the Plugin API origin. It accepts Plugin installation/callback
+	// tokens and managed-asset grants;
 	// browser sessions use the bridge group below and cannot cross this trust
 	// boundary even when both hostnames route to the same Go service.
 	r.Group(func(r chi.Router) {
@@ -1651,6 +1668,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Use(middleware.PluginRateLimit(rdb, envPositiveInt("RATE_LIMIT_PLUGIN_API", 120), time.Minute))
 		r.Route(publicapiv1.BasePath, func(r chi.Router) {
 			registerPluginActionRoutes(r, h)
+			registerPluginDataOperationRoutes(r, h)
 			r.NotFound(publicapiv1.NotFound)
 			r.MethodNotAllowed(publicapiv1.MethodNotAllowed)
 		})
@@ -1724,6 +1742,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// because they are JSON-API consumers that always have
 		// workspace context.
 		r.Get("/api/attachments/{id}/download", h.DownloadAttachment)
+		// The task-scoped MCP business API uses a workspace header instead of
+		// putting the workspace ID in the path. Keep this alias behind the same
+		// membership and task-token binding checks as the canonical route.
+		r.With(middleware.RequireWorkspaceMember(queries)).Get("/api/members", h.ListMembersWithUser)
 
 		r.Route("/api/workspaces", func(r chi.Router) {
 			r.Get("/", h.ListWorkspaces)
@@ -1755,12 +1777,38 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// The payload is names and transports only; the stored
 					// entries are write-only.
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
+					r.Get("/capability-catalog", h.AgentCapabilityCatalog)
+					r.Post("/agent-tool-invocations/audit", h.RecordAgentToolInvocationAudit)
 					r.Get("/asset-storage", h.AssetStorageCapabilities)
 					r.Get("/asset-training/capabilities", h.AssetTrainingCapabilities)
 					r.Get("/asset-training/runs", h.ListAssetTraining)
 					r.Post("/asset-training/runs", h.SubmitAssetTraining)
 					r.Get("/asset-training/runs/{runId}", h.GetAssetTraining)
 					r.Post("/asset-training/runs/{runId}/cancel", h.CancelAssetTraining)
+					r.Route("/annotation-tasks", func(r chi.Router) {
+						r.Post("/", h.CreateAnnotationTask)
+						r.Get("/{taskId}", h.GetAnnotationTask)
+						r.Post("/{taskId}/cancel", h.CancelAnnotationTask)
+						r.Post("/{taskId}/validate", h.ValidateAnnotationTask)
+						r.Post("/{taskId}/prepare-release", h.PrepareAnnotationTaskRelease)
+						r.Get("/{taskId}/release-candidate", h.GetAnnotationTaskReleaseCandidate)
+						r.Get("/{taskId}/review-items", h.ListAnnotationTaskReviewItems)
+						r.Post("/{taskId}/request-changes", h.RequestAnnotationTaskChanges)
+						r.Post("/{taskId}/claim", h.ClaimAnnotationTaskItem)
+						r.Get("/{taskId}/items/{itemId}", h.GetAnnotationTaskItem)
+						r.Get("/{taskId}/items/{itemId}/content", h.DownloadAnnotationTaskImage)
+						r.Put("/{taskId}/items/{itemId}/draft", h.SaveAnnotationTaskDraft)
+						r.Post("/{taskId}/items/{itemId}/submit", h.SubmitAnnotationTaskItem)
+					})
+					r.Post("/release-candidates/{candidateId}/review", h.ReviewAnnotationTaskReleaseCandidate)
+					r.Route("/data-operations", func(r chi.Router) {
+						r.Post("/preview", h.PreviewDataOperation)
+						r.Post("/", h.CreateDataOperation)
+						r.Get("/{runId}", h.GetDataOperation)
+						r.Post("/{runId}/pause", h.PauseDataOperation)
+						r.Post("/{runId}/resume", h.ResumeDataOperation)
+						r.Post("/{runId}/cancel", h.CancelDataOperation)
+					})
 					r.Get("/asset-uploads", h.ListAssetUploads)
 					r.Route("/asset-uploads/{uploadId}", func(r chi.Router) {
 						r.Get("/", h.GetAssetUpload)
@@ -1771,8 +1819,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Delete("/", h.CancelAssetUpload)
 					})
 					r.Get("/models", h.ListWorkspaceModels)
-					r.Get("/ontologies", h.ListPublishedOntologies)
-					r.Get("/ontologies/{versionId}", h.GetPublishedOntology)
 					r.Route("/assets", func(r chi.Router) {
 						r.Get("/", h.ListAssets)
 						r.Post("/", h.CreateAsset)
@@ -1781,10 +1827,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Get("/{assetId}/versions", h.ListAssetVersions)
 						r.Post("/{assetId}/versions", h.SaveAssetVersion)
 						r.Get("/{assetId}/versions/{versionId}", h.GetAsset)
+						r.Get("/{assetId}/versions/{versionId}/workflow-links", h.GetAssetWorkflowLinks)
 						r.Put("/{assetId}/versions/{versionId}", h.SaveAssetVersion)
 						r.Post("/{assetId}/versions/{versionId}/publish", h.PublishAssetVersion)
 						r.Get("/{assetId}/versions/{versionId}/files", h.ListAssetFiles)
-						r.Post("/{assetId}/versions/{versionId}/annotation", h.RegisterAnnotationDataset)
 						r.Post("/{assetId}/versions/{versionId}/uploads", h.ReserveAssetUpload)
 						r.Post("/{assetId}/versions/{versionId}/attachment-imports/preview", h.PreviewAssetAttachmentImport)
 						r.Get("/{assetId}/versions/{versionId}/training-approval", h.AssetTrainingApproval)
@@ -2345,8 +2391,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// until it is added here, and the binding carries its own
 					// enabled toggle.
 					r.Get("/mcp-servers", h.ListAgentMcpServers)
-					r.Get("/ontology", h.GetAgentOntology)
-					r.Put("/ontology", h.SaveAgentOntology)
+					r.Get("/capabilities", h.ListAgentCapabilities)
+					r.Get("/tool-invocations", h.ListAgentToolInvocationAudit)
+					r.Put("/capabilities", h.SaveAgentCapability)
+					r.Put("/capabilities/{bindingId}/enabled", h.SetAgentCapabilityEnabled)
+					r.Delete("/capabilities/{bindingId}", h.DeleteAgentCapability)
 					r.Post("/mcp-servers", h.AddAgentMcpServer)
 					r.Put("/mcp-servers/{serverId}/enabled", h.SetAgentMcpServerEnabled)
 					r.Delete("/mcp-servers/{serverId}", h.RemoveAgentMcpServer)
@@ -2493,9 +2542,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/quick-actions/regenerate", h.RegenerateChatQuickActions)
 					r.Get("/messages", h.ListChatMessages)
 					r.Get("/messages/page", h.ListChatMessagesPage)
-					r.Get("/ontology", h.GetChatOntology)
-					r.Post("/ontology", h.UpdateChatOntology)
-					r.Post("/annotation", h.ChatAnnotation)
 					r.Get("/pending-task", h.GetPendingChatTask)
 					r.Delete("/queued-tasks", h.ClearQueuedChatTasks)
 					r.Post("/queued-tasks/{taskId}/prioritize", h.PrioritizeQueuedChatTask)

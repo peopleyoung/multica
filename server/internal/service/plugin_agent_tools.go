@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/plugincontract"
 )
 
@@ -81,6 +82,23 @@ func PluginToolName(pluginKey, hookKey string) string {
 	return readable + "_" + hex.EncodeToString(digest[:])[:6] + "__" + encodedHook
 }
 
+func PluginManifestDigest(manifest []byte) string {
+	digest := sha256.Sum256(manifest)
+	return hex.EncodeToString(digest[:])
+}
+
+func PluginSchemaDigest(schema json.RawMessage) string {
+	if len(schema) == 0 {
+		return ""
+	}
+	canonical, err := json.Marshal(json.RawMessage(schema))
+	if err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(canonical)
+	return hex.EncodeToString(digest[:])
+}
+
 // AgentHookTools lists the hooks an agent running in this workspace may call.
 //
 // Disabled installations are skipped, which is what makes disabling a plugin
@@ -94,31 +112,37 @@ func (s *PluginService) AgentHookTools(ctx context.Context, workspaceID pgtype.U
 
 	tools := make([]PluginHookTool, 0)
 	for _, installation := range installations {
-		if !installation.Enabled {
-			continue
-		}
-		manifest, err := ParseInstallationManifest(installation)
-		if err != nil {
-			// One unreadable manifest must not hide every other plugin's tools.
-			continue
-		}
-		for _, hook := range manifest.Contributes.Hooks {
-			if !HookAllowsTrigger(hook, plugincontract.TriggerAgent) {
-				continue
-			}
-			tools = append(tools, PluginHookTool{
-				InstallationID: uuidString(installation.ID),
-				HookKey:        hook.Key,
-				Name:           PluginToolName(manifest.Key, hook.Key),
-				Description:    hook.Description,
-				InputSchema:    hook.InputSchema,
-			})
-		}
+		tools = append(tools, AgentHookToolsForInstallation(installation)...)
 	}
 	// Stable order so a task's tool list does not reshuffle between claims for
 	// no reason, which shows up as cache churn in provider-side prompt caching.
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	return tools, nil
+}
+
+// AgentHookToolsForInstallation describes the HTTP tools in this installation.
+func AgentHookToolsForInstallation(installation db.PluginInstallation) []PluginHookTool {
+	if !installation.Enabled {
+		return nil
+	}
+	manifest, err := ParseInstallationManifest(installation)
+	if err != nil {
+		return nil
+	}
+	var tools []PluginHookTool
+	for _, hook := range manifest.Contributes.Hooks {
+		if hook.Transport.Type != plugincontract.TransportHTTP || !HookAllowsTrigger(hook, plugincontract.TriggerAgent) {
+			continue
+		}
+		tools = append(tools, PluginHookTool{
+			InstallationID: uuidString(installation.ID),
+			HookKey:        hook.Key,
+			Name:           PluginToolName(manifest.Key, hook.Key),
+			Description:    hook.Description,
+			InputSchema:    hook.InputSchema,
+		})
+	}
+	return tools
 }
 
 // InvokeAgentHook runs one agent-triggered hook.
@@ -143,6 +167,41 @@ func (s *PluginService) InvokeAgentHook(ctx context.Context, installationID, hoo
 		Trigger:      plugincontract.TriggerAgent,
 		Actor:        HookActor{Type: "agent", ID: agentID},
 		Input:        rawInputOrNil(input),
+	}, 1)
+}
+
+func (s *PluginService) InvokeAgentHookWithManifest(ctx context.Context, installationID, hookKey string, agentID pgtype.UUID, input, manifestSnapshot json.RawMessage) (HookResult, error) {
+	return s.invokeAgentHookWithManifest(ctx, installationID, hookKey, agentID, input, manifestSnapshot, nil)
+}
+
+func (s *PluginService) InvokeAgentHookWithManagedAsset(ctx context.Context, installationID, hookKey string, agentID pgtype.UUID, input, manifestSnapshot json.RawMessage, managedAsset *plugincontract.ManagedAssetInvocation) (HookResult, error) {
+	return s.invokeAgentHookWithManifest(ctx, installationID, hookKey, agentID, input, manifestSnapshot, managedAsset)
+}
+
+func (s *PluginService) invokeAgentHookWithManifest(ctx context.Context, installationID, hookKey string, agentID pgtype.UUID, input, manifestSnapshot json.RawMessage, managedAsset *plugincontract.ManagedAssetInvocation) (HookResult, error) {
+	caller, err := s.AuthorizePluginAction(ctx, installationID, pgtype.UUID{}, "")
+	if err != nil {
+		return HookResult{}, err
+	}
+	if len(manifestSnapshot) == 0 {
+		return HookResult{}, pluginErrf(PluginErrorForbidden, "the claimed tool contract is unavailable")
+	}
+	installation := caller.Installation
+	installation.Manifest = manifestSnapshot
+	hook, err := FindHook(installation, hookKey)
+	if err != nil {
+		return HookResult{}, err
+	}
+	if !HookAllowsTrigger(hook, plugincontract.TriggerAgent) || hook.Transport.Type != plugincontract.TransportHTTP {
+		return HookResult{}, pluginErrf(PluginErrorForbidden, "the claimed tool is no longer available")
+	}
+	return s.InvokeHook(ctx, HookInvocation{
+		Installation: installation,
+		Hook:         hook,
+		Trigger:      plugincontract.TriggerAgent,
+		Actor:        HookActor{Type: "agent", ID: agentID},
+		Input:        rawInputOrNil(input),
+		ManagedAsset: managedAsset,
 	}, 1)
 }
 

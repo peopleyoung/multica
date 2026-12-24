@@ -35,7 +35,7 @@ var extContentTypes = map[string]string{
 	".wasm": "application/wasm",
 }
 
-const maxUploadSize = 100 << 20 // 100 MB
+const maxUploadSize = protocol.MaxAttachmentBytes
 
 const defaultAttachmentDownloadURLTTL = 30 * time.Minute
 

@@ -1,1 +1,0 @@
-DROP INDEX CONCURRENTLY IF EXISTS workspace_model_purpose_default_idx;

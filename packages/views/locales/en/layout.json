@@ -12,7 +12,8 @@
     "runtimes": "Runtimes",
     "skills": "Skills",
     "settings": "Settings",
-    "assets": "Assets"
+    "assets": "Assets",
+    "annotations": "Annotations"
   },
   "tab": {
     "issue": "Issue",

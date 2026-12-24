@@ -10,11 +10,12 @@ import (
 // the exact input schema that was approved so the daemon broker can reject a
 // server that later swaps a tool's contract underneath a running task.
 type Tool struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description,omitempty"`
-	InputSchema  json.RawMessage `json:"input_schema"`
-	SchemaDigest string          `json:"schema_digest"`
-	Risk         string          `json:"risk,omitempty"`
+	Name          string          `json:"name"`
+	Description   string          `json:"description,omitempty"`
+	InputSchema   json.RawMessage `json:"input_schema"`
+	SchemaDigest  string          `json:"schema_digest"`
+	Risk          string          `json:"risk,omitempty"`
+	ManagedAssets json.RawMessage `json:"managed_assets,omitempty"`
 }
 
 // Connection is claim-time, task-scoped connection metadata. Credentials are

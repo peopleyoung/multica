@@ -361,17 +361,17 @@ func (h *Handler) ListAgentMcpServers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// requireAgentConfigurationWriter resolves the agent and enforces who may change its
+// requireAgentMcpWriter resolves the agent and enforces who may change its
 // bindings. Same rule as the agent's own mcp_config: the agent owner or a
 // workspace owner/admin, never an agent actor.
-func (h *Handler) requireAgentConfigurationWriter(w http.ResponseWriter, r *http.Request) (db.Agent, bool) {
+func (h *Handler) requireAgentMcpWriter(w http.ResponseWriter, r *http.Request) (db.Agent, bool) {
 	agent, ok := h.loadAgentForUser(w, r, chi.URLParam(r, "id"))
 	if !ok {
 		return db.Agent{}, false
 	}
 	workspaceID := uuidToString(agent.WorkspaceID)
-	if actorType, _ := h.resolveActor(r, requestUserID(r), workspaceID); actorType == "agent" {
-		writeError(w, http.StatusForbidden, "agents cannot modify agent configuration")
+	if actorType, _ := h.resolveActor(r, requestUserID(r), workspaceID); isMachineCredentialActor(r) || actorType == "agent" {
+		writeError(w, http.StatusForbidden, "agents cannot modify MCP server assignments")
 		return db.Agent{}, false
 	}
 	member, ok := h.workspaceMember(w, r, workspaceID)
@@ -393,7 +393,7 @@ type AddAgentMcpServerRequest struct {
 // AddAgentMcpServer gives one workspace MCP server to this agent. This is the
 // only way a library entry reaches an agent.
 func (h *Handler) AddAgentMcpServer(w http.ResponseWriter, r *http.Request) {
-	agent, ok := h.requireAgentConfigurationWriter(w, r)
+	agent, ok := h.requireAgentMcpWriter(w, r)
 	if !ok {
 		return
 	}
@@ -457,7 +457,7 @@ type SetAgentMcpServerEnabledRequest struct {
 // SetAgentMcpServerEnabled flips one binding's toggle without dropping it, so
 // turning a server back on does not mean finding it again.
 func (h *Handler) SetAgentMcpServerEnabled(w http.ResponseWriter, r *http.Request) {
-	agent, ok := h.requireAgentConfigurationWriter(w, r)
+	agent, ok := h.requireAgentMcpWriter(w, r)
 	if !ok {
 		return
 	}
@@ -495,7 +495,7 @@ func (h *Handler) SetAgentMcpServerEnabled(w http.ResponseWriter, r *http.Reques
 // RemoveAgentMcpServer takes a workspace server away from this agent. The
 // library entry itself is untouched.
 func (h *Handler) RemoveAgentMcpServer(w http.ResponseWriter, r *http.Request) {
-	agent, ok := h.requireAgentConfigurationWriter(w, r)
+	agent, ok := h.requireAgentMcpWriter(w, r)
 	if !ok {
 		return
 	}

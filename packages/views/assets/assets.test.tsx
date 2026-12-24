@@ -9,7 +9,7 @@ import { renderWithI18n } from "../test/i18n";
 import { AssetsPage } from "./assets-page";
 import { AssetDetail } from "./asset-detail";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), members: vi.fn(), projects: vi.fn(), files: vi.fn(), versions: vi.fn(), publish: vi.fn(), archive: vi.fn(), save: vi.fn(), create: vi.fn(), storage: vi.fn(), uploads: vi.fn(), cancelUpload: vi.fn(), mint: vi.fn(), prepare: vi.fn(), run: vi.fn(), download: vi.fn(), previewImport: vi.fn(), importAttachment: vi.fn(), reserveDeclaration: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn(), members: vi.fn(), projects: vi.fn(), files: vi.fn(), versions: vi.fn(), publish: vi.fn(), archive: vi.fn(), save: vi.fn(), create: vi.fn(), storage: vi.fn(), uploads: vi.fn(), cancelUpload: vi.fn(), mint: vi.fn(), prepare: vi.fn(), run: vi.fn(), download: vi.fn(), previewImport: vi.fn(), importAttachment: vi.fn(), reserveDeclaration: vi.fn(), workflowLinks: vi.fn() }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/auth", () => ({ useAuthStore: Object.assign((selector: (s: { user: { id: string } }) => unknown) => selector({ user: { id: "u" } }), { getState: () => ({ user: { id: "u" } }) }) }));
 vi.mock("@multica/core/paths", async importOriginal => {
@@ -20,6 +20,7 @@ vi.mock("@multica/core/api", async importOriginal => ({ ...await importOriginal<
   getAssetTrainingCapabilities: vi.fn(async () => ({ enabled: false, runners: [] })), getAssetTrainingApproval: vi.fn(async () => ({ approval: null })), listAssetTrainingRuns: vi.fn(async () => ({ items: [], nextCursor: "" })), getAssetEvaluations: vi.fn(async () => ({ items: [] })),
   getBaseUrl: () => "", listAssets: mocks.list, getAsset: mocks.detail, listMembers: mocks.members, listProjects: mocks.projects,
   listAssetFiles: mocks.files, listAssetVersions: mocks.versions, publishAssetVersion: mocks.publish,
+  getAssetWorkflowLinks: mocks.workflowLinks,
   archiveAsset: mocks.archive, saveAssetVersion: mocks.save, createAsset: mocks.create, getAssetStorage: mocks.storage, listAssetUploads: mocks.uploads, cancelAssetUpload: mocks.cancelUpload, mintAssetDownload: mocks.mint, previewAssetAttachmentImport: mocks.previewImport, importAssetAttachment: mocks.importAttachment,
 } }));
 vi.mock("@multica/core/assets", async importOriginal => ({ ...await importOriginal<typeof import("@multica/core/assets")>(), prepareAssetUpload: mocks.prepare, runAssetUpload: mocks.run, reserveDeclaredAssetUpload: mocks.reserveDeclaration }));
@@ -44,6 +45,7 @@ beforeEach(() => {
   mocks.members.mockResolvedValue([{ user_id: "u", name: "Owner", role: "owner" }]);
   mocks.projects.mockResolvedValue({ projects: [] });
   mocks.files.mockResolvedValue({ items: [], nextCursor: "" });
+  mocks.workflowLinks.mockResolvedValue({ releaseCandidate: null, dataOperations: [] });
   mocks.versions.mockResolvedValue({ items: [detail.version], nextCursor: "" });
   mocks.publish.mockRejectedValue(new ApiError("Conflict", 409, "Conflict"));
 });
@@ -86,6 +88,37 @@ describe("shared asset pages", () => {
     expect(await screen.findByRole("button", { name: "Edit draft" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+  });
+  it("links a candidate to its annotation task and processing runs to their asset versions", async () => {
+    mocks.workflowLinks.mockResolvedValue({
+      releaseCandidate: {
+        candidate: { id: "candidate", taskId: "task", status: "pending_review", manifestDigest: "d".repeat(64) },
+        version: { id: "candidate-version", label: "annotations-v1" },
+      },
+      dataOperations: [{ id: "run", operation: "extract_video_frames", status: "succeeded", sourceVersionId: "source-version", outputVersionId: "output-version" }],
+    });
+    mount(<AssetDetail assetId="a" />);
+
+    expect(await screen.findByRole("link", { name: "Open annotation task" })).toHaveAttribute("href", "/ml/annotations?task=task");
+    expect(screen.getByRole("link", { name: "annotations-v1" })).toHaveAttribute("href", "/ml/assets/a?version=candidate-version");
+    expect(screen.getByRole("link", { name: "Source version" })).toHaveAttribute("href", "/ml/assets/a?version=source-version");
+    expect(screen.getByRole("link", { name: "Output version" })).toHaveAttribute("href", "/ml/assets/a?version=output-version");
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit draft" })).not.toBeInTheDocument();
+  });
+  it.each([
+    { status: "running", outputVersionId: "v", canPublish: false },
+    { status: "running", outputVersionId: "other", canPublish: true },
+    { status: "succeeded", outputVersionId: "v", canPublish: true },
+  ])("applies publication control for a $status run targeting $outputVersionId", async ({ status, outputVersionId, canPublish }) => {
+    mocks.workflowLinks.mockResolvedValue({
+      releaseCandidate: null,
+      dataOperations: [{ id: "run", operation: "unzip", status, sourceVersionId: "source-version", outputVersionId }],
+    });
+    mount(<AssetDetail assetId="a" />);
+    await screen.findByRole("link", { name: "Output version" });
+    expect(!!screen.queryByRole("button", { name: "Publish" })).toBe(canPublish);
+    expect(!!screen.queryByRole("button", { name: "Edit draft" })).toBe(canPublish);
   });
   it("loads every file page before saving a draft", async () => {
     const file = { id: "f1", relativePath: "one.json", role: "data", sizeBytes: null, sha256: null, contentType: "", verificationStatus: "pending" };

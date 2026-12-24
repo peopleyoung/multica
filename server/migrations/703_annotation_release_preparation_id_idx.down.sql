@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS annotation_release_preparation_id_idx;

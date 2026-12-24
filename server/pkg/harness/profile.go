@@ -114,12 +114,11 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 	inserts := []map[string]any{lifecycle}
 	var mcp struct {
 		Servers map[string]struct {
-			Command           string            `json:"command"`
-			Args              []string          `json:"args"`
-			Env               map[string]string `json:"env"`
-			URL               string            `json:"url"`
-			Headers           map[string]string `json:"headers"`
-			ToolCallTimeoutMs int               `json:"toolCallTimeoutMs"`
+			Command string            `json:"command"`
+			Args    []string          `json:"args"`
+			Env     map[string]string `json:"env"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
 		} `json:"mcpServers"`
 	}
 	if len(p.MCP) > 0 && json.Unmarshal(p.MCP, &mcp) != nil {
@@ -139,9 +138,6 @@ func (p Profile) Patch(d Distribution) ([]byte, error) {
 		}
 		s := mcp.Servers[name]
 		config := map[string]any{"serverName": name, "failOnStartupError": true, "toolCallTimeoutMs": 60000}
-		if name == "multica" && s.ToolCallTimeoutMs > 0 {
-			config["toolCallTimeoutMs"] = s.ToolCallTimeoutMs
-		}
 		if s.URL != "" {
 			config["transport"] = "streamable-http"
 			config["url"] = s.URL

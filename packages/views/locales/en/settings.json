@@ -497,6 +497,7 @@
       "unreachable": "Could not reach the Plugin's MCP server.",
       "empty": "This MCP server currently offers no tools.",
       "drifted": "Schema changed",
+      "requires_tool": "Requires {{tool}}",
       "save": "Save approvals",
       "approved": "Approved tools updated."
     },
@@ -1438,10 +1439,6 @@
     "plugins": "Installed packages that can add tools, scheduled hooks, and storage, each with its own permissions."
   },
   "models": {
-    "purpose": "Model purpose",
-    "purpose_chat": "Chat",
-    "purpose_embedding": "Embedding",
-    "purpose_unknown": "Unknown purpose",
     "api": "API protocol",
     "api_help": "Choose the protocol supported by your endpoint. GPT gateways may require Responses for tool calls; the API base URL stays the same.",
     "title": "Models",
@@ -1480,9 +1477,6 @@
     "save_failed": "Cannot save model",
     "delete_failed": "Cannot delete model",
     "connection": {
-      "embedding_wait": "Checking the embedding endpoint.",
-      "embedding_success": "{{dimensions}} dimensions ({{ms}} ms).",
-      "embedding_invalid": "The provider returned invalid vectors.",
       "not_passed": "Failed",
       "passed": "Passed",
       "check_detail": "{{stage}}: {{result}} ({{ms}} ms).",

@@ -722,12 +722,28 @@ func main() {
 		defer assetStore.Close()
 		h.AssetTransfers = &service.AssetTransferService{Queries: h.Queries, TxStarter: pool, Bytes: assetStore, Policy: assetPolicy}
 	}
+	datasetWorkerConcurrency, err := service.ParseDatasetWorkerConcurrency(strings.TrimSpace(os.Getenv("MULTICA_DATASET_WORKER_CONCURRENCY")))
+	if err != nil {
+		slog.Error("invalid dataset worker concurrency", "error", err)
+		os.Exit(1)
+	}
+	datasetWorkerCapacity := &service.DatasetWorkerCapacity{
+		TxStarter: pool, Queries: h.Queries, MaxActive: datasetWorkerConcurrency,
+	}
 	trainingService, trainingErr := configuredAssetTraining(h)
 	if trainingErr != nil {
 		slog.Error("invalid asset training configuration", "error", trainingErr)
 		os.Exit(1)
 	}
 	h.AssetTraining = trainingService
+	if h.AssetTransfers != nil {
+		h.DataOperations = &service.DataOperationService{
+			Queries: h.Queries, TxStarter: pool, Transfers: h.AssetTransfers, WorkerCapacity: datasetWorkerCapacity,
+		}
+		if h.DaemonTaskSupplement != nil {
+			h.DataOperations.NotifyTaskSupplementAvailable = h.DaemonTaskSupplement.NotifyTaskSupplementAvailable
+		}
+	}
 	trainingService.OnChanged = func(workspaceID, assetID string) {
 		h.Bus.Publish(events.Event{Type: protocol.EventAssetChanged, WorkspaceID: workspaceID, ActorType: "system", Payload: map[string]any{"asset_id": assetID}})
 	}
@@ -864,6 +880,19 @@ func main() {
 	if len(trainingService.Executors) > 0 {
 		if err := schedulerMgr.Register(scheduler.AssetTrainingJob(trainingService)); err != nil {
 			slog.Error("register asset training job", "error", err)
+			os.Exit(1)
+		}
+	}
+	if h.DataOperations != nil {
+		if err := schedulerMgr.Register(scheduler.DataOperationJob(h.DataOperations)); err != nil {
+			slog.Error("scheduler: register data operation job", "error", err)
+			os.Exit(1)
+		}
+		annotationTasks := &service.AnnotationTaskService{
+			Queries: h.Queries, TxStarter: pool, Transfers: h.AssetTransfers, WorkerCapacity: datasetWorkerCapacity,
+		}
+		if err := schedulerMgr.Register(scheduler.AnnotationReleasePreparationJob(annotationTasks)); err != nil {
+			slog.Error("scheduler: register annotation release preparation", "error", err)
 			os.Exit(1)
 		}
 	}

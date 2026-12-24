@@ -53,12 +53,11 @@ deploy/harness/compose.sh up -d --no-deps backend
 `multica-harness_backend_assets`。只发布 `23000` 端口，PostgreSQL、API 和前端容器
 不单独发布端口。认证密钥与其他实例独立。
 
-资产目录和版本记录保存在本实例 PostgreSQL。托管的数据集和模型文件保存在独立私有卷
+资产目录和版本记录保存在本实例 PostgreSQL；托管的数据集和模型文件保存在独立私有卷
 `multica-harness_backend_assets`，容器内路径为 `/app/data/assets`，不复用任务附件目录。
 本实例使用单主机 `local` 存储，在本目录 `.env` 中设置
 `ASSET_STORAGE_BACKEND=local` 与 `ASSET_STORAGE_LOCAL_DIR=/app/data/assets`。
-女娲抽取工作目录保存在 `multica-harness_backend_nuwa` 卷，对应容器内的 `/app/data/nuwa`。
-备份时配套备份数据库、附件、资产和女娲状态卷。 [资产备份与恢复](../../docs/engineering/unified-asset-management-operations.zh.md)
+备份时须同时保护数据库与资产卷，步骤见[资产备份与恢复](../../docs/engineering/unified-asset-management-operations.zh.md)。
 真实训练默认关闭，接入执行器前按[训练部署说明](../../docs/engineering/unified-asset-management-training.zh.md)另行配置。
 
 ```bash
@@ -95,10 +94,23 @@ deploy/harness/compose.sh up -d --wait --wait-timeout 300
 引用的移动端补丁，不构建移动端应用。构建需要 curl、tar、Git、Docker、Node、npm
 和 Linux x86_64；完整内置 CLI 的开发构建命令为根目录 `make build`。
 
-后端构建使用宿主机的 `uv` 在目标 Python 3.12 基础镜像中安装锁定的依赖，再将运行环境和固定版本的女娲打包进后端镜像。可用 `MULTICA_NUWA_BUILD_SOURCE`
-指定女娲发布目录，默认使用同级项目的 `agent-platform-feature-dsh-nvwa/plugins/dsh-nvwa`。
 使用独立环境文件构建候选镜像时，为 `build.sh` 与 `compose.sh` 设置同一个
 `MULTICA_HARNESS_ENV_FILE` 绝对路径。
+
+构建成功及 `up --wait` 健康检查通过后，包装脚本会自动清理本部署的历史应用镜像和
+非主服务的已停止候选容器。保留后端、前端各自最新构建、当前配置指定的镜像，以及
+任意现存容器仍在使用的镜像。升级失败时不清理；旧版本成功替换后不再保留本地回滚镜像。
+清理不涉及数据库、附件、资产数据卷、其他 Compose 项目或全局构建缓存。
+构建额外需要 Python 3；清理失败会返回非零状态，但不会撤回已完成的构建或部署。
+
+可以单独查看和执行清理：
+
+```bash
+python3 deploy/harness/cleanup.py --dry-run
+python3 deploy/harness/cleanup.py
+```
+
+使用候选环境文件时，清理命令同样设置 `MULTICA_HARNESS_ENV_FILE`。
 
 ## 模型与权限
 

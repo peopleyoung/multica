@@ -65,6 +65,7 @@ const REASON_CLASS: Record<string, FailureClass> = {
   // the run never started. Grouped with runtime rather than provider: the
   // operator response is "check the daemon's link to Multica", the same as a
   // daemon that went offline — the model provider is not involved.
+  attachment_unavailable: "runtime",
   skill_bundle_unavailable: "runtime",
   // The local runtime CLI (OpenClaw config discovery today) missed its
   // deadline during preparation. "runtime" for the same reason: the operator

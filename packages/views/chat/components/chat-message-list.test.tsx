@@ -814,6 +814,16 @@ describe("ChatMessageList failure copy (MUL-5370 regression)", () => {
     expect(screen.queryByText(FALLBACK)).not.toBeInTheDocument();
   });
 
+  it("explains attachment failures without asking for model sign-in", async () => {
+    renderFailure("attachment_unavailable");
+    expect(
+      await screen.findByText(enChat.message_list.failure.attachment_unavailable),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(enChat.message_list.failure.provider_auth_or_access),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders dedicated copy for a failed environment preparation", async () => {
     // #7913. Without an entry of its own this reason has no agent_error
     // family to degrade into, so it would land on the generic fallback —

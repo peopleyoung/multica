@@ -262,6 +262,7 @@
     "custom_args": "カスタム引数",
     "mcp_config": "MCP",
     "composio_mcp": "MCP アプリ",
+    "extensions": "拡張機能",
     "integrations": "連携",
     "runtime_config": "ランタイム設定",
     "discard_dialog_title": "保存していない変更を破棄しますか？",
@@ -591,6 +592,43 @@
     "integrations": {
       "members_note": "この接続を管理できるのはワークスペースのオーナーと管理者のみです。接続済みの Bot は「設定 → 連携」で確認できます。"
     },
+    "extensions": {
+      "intro": "ツール一覧の変更は次回の実行から適用されます。機能を無効化または削除するか、最後のツールの選択を解除すると、アクセス権が即時に取り消されます。",
+      "loading": "機能を読み込み中…",
+      "load_failed": "機能を読み込めませんでした。",
+      "empty": "利用できる承認済み機能はありません。",
+      "enabled": "有効",
+      "disabled": "無効",
+      "enabled_aria": "{{name}} を有効にする",
+      "tool_toggle_aria": "ツール {{tool}} を有効にする",
+      "add": "選択したツールを追加",
+      "reauthorize": "確認して再承認",
+      "remove": "機能を削除",
+      "stale": "Plugin のバージョンまたはツールのスキーマが変更されました。選択したツールを確認して、この機能を再承認してください。",
+      "unavailable": "この機能は利用できなくなりました。削除するか、カタログから更新版を追加してください。",
+      "save_failed_toast": "機能を保存できませんでした",
+      "remove_failed_toast": "機能を削除できませんでした",
+      "required_tools_missing": "選択したツールには {{tools}} が必要です。保存する前に必要なツールを有効にしてください。",
+      "managed_asset_contract": "{{mode}}実行 · {{result}}の結果",
+      "sync": "同期",
+      "async": "非同期",
+      "report": "レポート",
+      "dataset": "データセット",
+      "required_scopes": "必要な権限：{{scopes}}",
+      "required_tools": "必要なツール：{{tools}}",
+      "audit": {
+        "title": "最近のツール呼び出し",
+        "loading": "ツール呼び出しを読み込み中…",
+        "load_failed": "ツール呼び出し履歴を読み込めませんでした。",
+        "empty": "ツール呼び出しの記録はありません。",
+        "load_more": "さらに読み込む",
+        "duration": "{{duration}} ミリ秒",
+        "error_code": "エラー：{{code}}",
+        "input_digest": "入力ダイジェスト",
+        "result_digest": "結果ダイジェスト",
+        "outcome": { "succeeded": "成功", "failed": "失敗", "denied": "拒否", "interrupted": "中断" }
+      }
+    },
     "activity": {
       "status": {
         "queued": "待機中",
@@ -826,6 +864,7 @@
       "api_invalid_request": "モデル API に拒否されました",
       "skill_bundle_unavailable": "エージェントのスキルをダウンロードできませんでした",
       "runtime_cli_timeout": "ローカルランタイム CLI がタイムアウトしました",
+      "attachment_unavailable": "添付ファイルを読み込めません",
       "environment_prepare_failed": "実行環境を準備できませんでした",
       "runtime_access_denied": "このエージェントはプライベートランタイムで実行できないため、返信できませんでした。ランタイムを公開にするか、所有者が利用できるランタイムへエージェントを再設定/コピーしてください。",
       "invalid_task_identity": "実行のエージェント情報が一致しません",
@@ -981,29 +1020,5 @@
   "actions": {
     "selected_other": "{{count}} 件選択中",
     "clear_selection": "選択を解除"
-  },
-  "ontology": {
-    "remote_mcp": "HTTP MCP ツール",
-    "mcp_server": "MCP サーバー",
-    "choose_mcp_server": "サーバーを選択",
-    "mcp_unavailable": "サーバーを利用できません",
-    "mcp_tool": "ツール名",
-    "title": "業務オントロジー",
-    "enable_extraction": "チャットで Nuwa 抽出を有効にする",
-    "project": "プロジェクト",
-    "choose_project": "プロジェクトを選択",
-    "version": "公開済みのオントロジー",
-    "unbound": "未連携",
-    "missing_tool": "ツール未設定",
-    "save": "保存",
-    "load_failed": "オントロジーを読み込めません。",
-    "tools": {
-      "annotation_datasets": "データセット一覧",
-      "annotation_preview": "画像をプレビュー",
-      "annotation_create": "サブセットを作成",
-      "annotation_submit": "レビューを依頼",
-      "annotation_task": "タスクを表示",
-      "annotation_writeback": "承認済みの結果を書き込む"
-    }
   }
 }

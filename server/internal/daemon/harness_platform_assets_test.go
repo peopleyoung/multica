@@ -101,6 +101,44 @@ func TestHarnessAssetRejectsScopeOverrideAndNonTaskTokens(t *testing.T) {
 		t.Fatal("blocked write reached API")
 	}
 }
+
+func TestHarnessListsFilesOfAnExactAssetVersion(t *testing.T) {
+	fileID := "00000000-0000-0000-0000-000000000004"
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expected := "/api/workspaces/" + assetTestWS + "/assets/" + assetTestID + "/versions/" + assetTestVersion + "/files"
+		if r.Method != http.MethodGet || r.URL.Path != expected || r.URL.Query().Get("cursor") != "previous" {
+			t.Errorf("unexpected file list request: %s %s", r.Method, r.URL)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"items":       []map[string]any{{"id": fileID, "content_type": "image/png", "managed": true}},
+			"next_cursor": "next",
+		})
+	}))
+	defer api.Close()
+
+	task := Task{WorkspaceID: assetTestWS, WorkspaceSlug: "ml"}
+	env := map[string]string{"MULTICA_TOKEN": "mat_asset_test"}
+	args := []byte(`{"asset_id":"` + assetTestID + `","version_id":"` + assetTestVersion + `","cursor":"previous"}`)
+	raw, err := harnessAssetRequest(context.Background(), NewClient(api.URL), api.URL, task, env, "multica_list_asset_files", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Managed bool   `json:"managed"`
+		} `json:"items"`
+		NextCursor string `json:"next_cursor"`
+		PageURL    string `json:"page_url"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Items) != 1 || out.Items[0].ID != fileID || !out.Items[0].Managed || out.NextCursor != "next" ||
+		out.PageURL != "/ml/assets/"+assetTestID+"?version="+assetTestVersion {
+		t.Fatalf("invalid file list response: %s", raw)
+	}
+}
 func TestHarnessAssetDiscoveryAndPreannotationIsolation(t *testing.T) {
 	for _, restricted := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary", true: "preannotation"}[restricted], func(t *testing.T) {

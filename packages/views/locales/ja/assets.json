@@ -1,14 +1,11 @@
 {
-  "annotation": {
-    "register": "アノテーション用データセットを登録",
-    "manifest_help": "ラベル仕様とこのアセットバージョン内の画像の相対パスを JSON でアップロードします。",
-    "manifest": "アノテーションマニフェスト",
-    "example": "マニフェストの例",
-    "registered": "データセットを登録しました。",
-    "invalid": "有効なマニフェストを選択してください。",
-    "missing_image": "このバージョンに画像 {{path}} がありません。"
-  },
   "title": "アセット",
+  "workflow": "アノテーションと処理",
+  "release_candidate": "アノテーション候補",
+  "open_annotation_task": "アノテーションタスクを開く",
+  "data_operation": "データ処理タスク",
+  "workflow_source_version": "ソースバージョン",
+  "output_version": "出力バージョン",
   "create": "アセット登録",
   "name": "名前",
   "kind": "種類",

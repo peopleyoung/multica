@@ -36,6 +36,14 @@ require_rendered_value "$default_config" 'MULTICA_VCS_INTEGRATION_ENABLED: "true
 require_rendered_value "$default_config" 'MULTICA_CLOUD_URL: ""'
 require_rendered_value "$default_config" 'MULTICA_DATABASE_STARTUP_TIMEOUT: "3m"'
 require_rendered_value "$default_config" 'MULTICA_DATABASE_CONNECT_TIMEOUT: "5s"'
+require_rendered_value "$default_config" 'MULTICA_DATASET_WORKER_CONCURRENCY: "1"'
+
+worker_capacity_config="$(
+  helm template multica "$CHART_DIR" \
+    --show-only templates/configmap.yaml \
+    --set backend.datasetWorkerConcurrency=3
+)"
+require_rendered_value "$worker_capacity_config" 'MULTICA_DATASET_WORKER_CONCURRENCY: "3"'
 
 require_rendered_value "$default_config" 'MAINTENANCE_PORT: ""'
 maintenance_config="$(helm template multica "$CHART_DIR" --show-only templates/configmap.yaml --set-string backend.config.maintenancePort=6061)"

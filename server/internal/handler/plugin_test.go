@@ -150,7 +150,7 @@ func withLocalPluginSource(t *testing.T, manifest string) string {
 
 // withLocalPluginSourceIn takes the root explicitly so an upgrade test can
 // rewrite the manifest in place and publish a second version from it.
-func withLocalPluginSourceIn(t *testing.T, root string, manifest string) string {
+func withLocalPluginSourceIn(t *testing.T, root string, manifest string, requestContext ...string) string {
 	t.Helper()
 	writeLocalPluginManifest(t, root, manifest)
 
@@ -174,6 +174,12 @@ func withLocalPluginSourceIn(t *testing.T, root string, manifest string) string 
 		testHandler.PluginService.Host = previousHost
 		testHandler.PluginService.Secrets = previousSecrets
 	})
+	if len(requestContext) == 2 {
+		return publishLocalPluginAs(t, "hello", requestContext[0], requestContext[1])
+	}
+	if len(requestContext) != 0 {
+		t.Fatalf("local plugin request context needs workspace and user IDs")
+	}
 	return publishLocalPlugin(t, "hello")
 }
 
@@ -182,11 +188,17 @@ func withLocalPluginSourceIn(t *testing.T, root string, manifest string) string 
 // what a development loop does, so the service gives those a `+dev.N` suffix
 // rather than a conflict — which is why this always returns a NEW version.
 func publishLocalPlugin(t *testing.T, name string) string {
+	return publishLocalPluginAs(t, name, testWorkspaceID, testUserID)
+}
+
+func publishLocalPluginAs(t *testing.T, name, workspaceID, userID string) string {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"name": name})
 	recorder := httptest.NewRecorder()
-	testHandler.PublishLocalPluginPackage(recorder,
-		pluginHandlerRequest(http.MethodPost, "/plugins/packages/local", body, map[string]string{"id": testWorkspaceID}))
+	request := pluginHandlerRequest(http.MethodPost, "/plugins/packages/local", body, map[string]string{"id": workspaceID})
+	request.Header.Set("X-User-ID", userID)
+	request.Header.Set("X-Workspace-ID", workspaceID)
+	testHandler.PublishLocalPluginPackage(recorder, request)
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("publish %s: status=%d body=%s", name, recorder.Code, recorder.Body.String())
 	}
@@ -251,6 +263,16 @@ func TestPluginScheduleLifecycleReconcilesAtomically(t *testing.T) {
 		}
 		return enabled, generation, cron
 	}
+	loadAuthorizationGeneration := func() int64 {
+		t.Helper()
+		var generation int64
+		if err := testPool.QueryRow(context.Background(), `
+			SELECT authorization_generation FROM plugin_installation WHERE id = $1`, installed.ID).
+			Scan(&generation); err != nil {
+			t.Fatalf("load authorization generation: %v", err)
+		}
+		return generation
+	}
 
 	enabled, generation1, cron := loadSchedule()
 	if !enabled || cron != "0 6 * * *" {
@@ -302,6 +324,9 @@ func TestPluginScheduleLifecycleReconcilesAtomically(t *testing.T) {
 	_, generationUnchanged, _ := loadSchedule()
 	if generationUnchanged != generation2 {
 		t.Fatalf("code-only upgrade rotated generation: got %q want %q", generationUnchanged, generation2)
+	}
+	if got := loadAuthorizationGeneration(); got == 0 {
+		t.Fatal("a Plugin version upgrade must invalidate the previous capability authorization snapshot")
 	}
 
 	changed := strings.Replace(unchanged, `"version": "2.0.0"`, `"version": "3.0.0"`, 1)

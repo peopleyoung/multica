@@ -217,6 +217,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
     issues: () => "/ws-test/issues",
     projects: () => "/ws-test/projects",
     assets: () => "/ws-test/assets",
+    annotations: () => "/ws-test/annotations",
     autopilots: () => "/ws-test/autopilots",
     agents: () => "/ws-test/agents",
     squads: () => "/ws-test/squads",

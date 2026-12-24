@@ -376,6 +376,9 @@ type AgentTaskResponse struct {
 	WorkspaceSlug        string                 `json:"workspace_slug,omitempty"`
 	IssueIdentifier      string                 `json:"issue_identifier,omitempty"`
 	RemoteMCPConnections []remotemcp.Connection `json:"remote_mcp_connections,omitempty"`
+	MulticaPlatformTools []string               `json:"multica_platform_tools,omitempty"`
+	AgentCapabilitySnapshotID     string `json:"agent_capability_snapshot_id,omitempty"`
+	AgentCapabilitySnapshotDigest string `json:"agent_capability_snapshot_digest,omitempty"`
 	// PluginHookTools are the workspace's agent-trigger plugin hooks, which the
 	// daemon renders as MCP tools for this task. Resolved at claim time so
 	// disabling or uninstalling a plugin takes effect on the next task rather

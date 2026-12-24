@@ -225,6 +225,26 @@ export interface PluginMCPTool {
   name: string;
   description: string;
   schema_digest: string;
+  managed_assets_digest: string;
   approved: boolean;
   drifted: boolean;
+  managed_assets?: Array<{
+    mode: "sync" | "async";
+    result: "report" | "dataset";
+    arguments: {
+      asset_id: string;
+      version_id: string;
+      file_ids?: string;
+      idempotency_key: string;
+    };
+  }>;
+  requires_tools?: string[];
+  required_scopes?: string[];
+}
+
+export interface PluginMCPToolList {
+  tools: PluginMCPTool[];
+  installation_version: string;
+  manifest_digest: string;
+  authorization_generation: number;
 }

@@ -57,7 +57,7 @@ func (c *uploadBoundClient) Do(req *http.Request) (*http.Response, error) {
 		if errors.Is(cause, ErrUploadTimeout) {
 			return nil, ErrUploadTimeout
 		}
-		return response, err
+		return response, errors.Join(ErrTransport, err)
 	}
 	// Injected clients may not implement httptrace; receiving a response also
 	// ends the upload phase. Keep cancellation alive until the stream closes.

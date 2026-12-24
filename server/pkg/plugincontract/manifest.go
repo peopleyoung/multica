@@ -98,6 +98,8 @@ const (
 	ScopeTasksWrite       = "tasks:write"
 	ScopeAgentsRead       = "agents:read"
 	ScopeMembersRead      = "members:read"
+	ScopeDatasetRead      = "assets:dataset_read"
+	ScopeDatasetOutput    = "assets:dataset_output"
 	ScopeStorageUser      = "storage:user"
 	ScopeStorageWorkspace = "storage:workspace"
 
@@ -126,6 +128,8 @@ var fixedScopes = map[string]bool{
 	ScopeTasksWrite:       true,
 	ScopeAgentsRead:       true,
 	ScopeMembersRead:      true,
+	ScopeDatasetRead:      true,
+	ScopeDatasetOutput:    true,
 	ScopeStorageUser:      true,
 	ScopeStorageWorkspace: true,
 }
@@ -220,6 +224,7 @@ type Hook struct {
 	Schedule    *HookSchedule   `json:"schedule,omitempty"`
 	Transport   HookTransport   `json:"transport"`
 	TimeoutMs   int             `json:"timeout_ms,omitempty"`
+	ManagedAssets []ManagedAssetTool `json:"managed_assets,omitempty"`
 }
 
 // HookSchedule declares the one automatic cadence attached to a hook. Multiple
@@ -678,6 +683,9 @@ func (m Manifest) validateContributions() error {
 		}
 		if err := m.validateHookTransport(field, hook.Transport); err != nil {
 			return err
+		}
+		if err := validateManagedAssetTools(hook, m.Scopes, triggerSeen[TriggerAgent]); err != nil {
+			return fmt.Errorf("%s.managed_assets: %w", field, err)
 		}
 		if hook.TimeoutMs != 0 && (hook.TimeoutMs < 100 || hook.TimeoutMs > 30000) {
 			return fmt.Errorf("%s.timeout_ms must be between 100 and 30000", field)

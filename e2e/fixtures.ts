@@ -95,17 +95,67 @@ export class TestApiClient {
   }
 
   async registerModelTestRuntime() {
+    const daemonId = `models-e2e-${Date.now()}`;
     const res = await this.authedFetch("/api/daemon/register", {
       method: "POST", headers: { "X-Client-Capabilities": "deepseek-harness-v1" },
-      body: JSON.stringify({ workspace_id: this.workspaceId, daemon_id: `models-e2e-${Date.now()}`, device_name: "Models UI fixture", runtimes: [{ name: "Models UI fixture", type: "native", version: "fixture", status: "online" }] }),
+      body: JSON.stringify({ workspace_id: this.workspaceId, daemon_id: daemonId, device_name: "Models UI fixture", runtimes: [{ name: "Models UI fixture", type: "native", version: "fixture", status: "online" }] }),
     });
     if (!res.ok) throw new Error(`Register model fixture runtime failed: ${res.status}`);
+    await res.json();
+    const runtime = (await this.listRuntimes()).find(item => item.daemon_id === daemonId && item.provider === "native");
+    if (!runtime) throw new Error("Registered model fixture runtime was not visible");
+    return runtime;
+  }
+
+  async createAgent(input: { name: string; runtimeId: string }): Promise<{ id: string }> {
+    const res = await this.authedFetch("/api/agents", {
+      method: "POST",
+      body: JSON.stringify({ name: input.name, runtime_id: input.runtimeId, visibility: "workspace" }),
+    });
+    if (!res.ok) throw new Error(`Create agent failed: ${res.status} ${await res.text()}`);
     return res.json();
+  }
+
+  async seedAgentToolInvocationAudit(agentId: string, originatorUserId: string, count: number) {
+    const client = new pg.Client(DATABASE_URL);
+    await client.connect();
+    try {
+      const result = await client.query(
+        `INSERT INTO agent_tool_invocation_audit (
+          id, workspace_id, task_id, agent_id, runtime_id, originator_user_id,
+          capability_snapshot_id, binding_id, provider, provider_id,
+          provider_version, provider_digest, capability_key, tool_name,
+          schema_digest, input_digest, result_digest, outcome, error_code,
+          duration_ms, created_at
+        )
+        SELECT gen_random_uuid(), a.workspace_id, gen_random_uuid(), a.id, a.runtime_id, $2::uuid,
+          gen_random_uuid(), b.id, b.provider, b.provider_id, b.provider_version,
+          b.provider_digest, b.capability_key, selected.tool_name,
+          b.schema_digests ->> selected.tool_name, repeat('a', 64), repeat('b', 64),
+          'succeeded', '', 17, now() - (sequence.n * interval '1 second')
+        FROM agent a
+        JOIN agent_capability_binding b ON b.agent_id = a.id AND b.workspace_id = a.workspace_id
+        CROSS JOIN generate_series(1, $3::integer) AS sequence(n)
+        CROSS JOIN LATERAL jsonb_array_elements_text(b.tool_allowlist) AS selected(tool_name)
+        WHERE a.id = $1::uuid AND b.enabled AND selected.tool_name = 'multica_inspect_dataset'`,
+        [agentId, originatorUserId, count],
+      );
+      if (result.rowCount !== count) {
+        throw new Error(`Seeded ${result.rowCount ?? 0} tool audit rows, expected ${count}`);
+      }
+    } finally {
+      await client.end();
+    }
   }
 
   async registerAsset(input: {
     kind: "dataset" | "model"; name: string; owner_id: string;
-    version: { label: string; source_summary: string; metadata?: Record<string, unknown> };
+    version: {
+      label: string;
+      source_summary: string;
+      metadata?: Record<string, unknown>;
+      files?: Array<{ relative_path: string; role: string; size_bytes: number; sha256: string; content_type: string }>;
+    };
   }): Promise<{ asset: { id: string }; version: { id: string; revision: number } }> {
     const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/assets`, { method: "POST", body: JSON.stringify(input) });
     if (!res.ok) throw new Error(`Register asset failed: ${res.status}`);
@@ -115,6 +165,73 @@ export class TestApiClient {
   async listAssets(query = ""): Promise<{ items: Array<{ asset: { id: string; name: string }; version: { id: string; publication_status: string; verification_status: string; review_status: string } }> }> {
     const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/assets?${query}`);
     if (!res.ok) throw new Error(`List assets failed: ${res.status}`);
+    return res.json();
+  }
+
+  async listAssetFiles(assetId: string, versionId: string): Promise<{ items: Array<{ id: string; relative_path: string }> }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/assets/${assetId}/versions/${versionId}/files`);
+    if (!res.ok) throw new Error(`List asset files failed: ${res.status}`);
+    return res.json();
+  }
+
+  async createAnnotationTask(input: {
+    assetId: string;
+    versionId: string;
+    fileIds: string[];
+  }): Promise<{ id: string; page_url: string; status: string; revision: number }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/annotation-tasks`, {
+      method: "POST",
+      body: JSON.stringify({
+        asset_id: input.assetId,
+        asset_version_id: input.versionId,
+        file_ids: input.fileIds,
+        label_schema: { labels: [{ id: "object", name: "Object", color: "#4f46e5" }] },
+        instructions: "Synthetic browser acceptance sample",
+        idempotency_key: `annotation-e2e-${Date.now()}`,
+      }),
+    });
+    if (!res.ok) throw new Error(`Create annotation task failed: ${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  async getAnnotationTask(taskId: string): Promise<{
+    id: string;
+    status: string;
+    revision: number;
+    can_review: boolean;
+    release_preparation?: {
+      id: string;
+      status: string;
+      error_code: string;
+      candidate?: {
+        candidate: { id: string; status: string };
+        version: { id: string; publication_status: string; review_status: string };
+      };
+    } | null;
+  }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/annotation-tasks/${taskId}`);
+    if (!res.ok) throw new Error(`Get annotation task failed: ${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  async prepareAnnotationTaskRelease(taskId: string, expectedRevision: number): Promise<{
+    id: string;
+    task_id: string;
+    task_revision: number;
+    status: string;
+    error_code: string;
+  }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/annotation-tasks/${taskId}/prepare-release`, {
+      method: "POST",
+      body: JSON.stringify({ expected_revision: expectedRevision }),
+    });
+    if (!res.ok) throw new Error(`Prepare annotation release failed: ${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  async listAnnotationTaskReviewItems(taskId: string): Promise<{ items: Array<{ relative_path: string }> }> {
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}/annotation-tasks/${taskId}/review-items?limit=100`);
+    if (!res.ok) throw new Error(`List annotation review items failed: ${res.status} ${await res.text()}`);
     return res.json();
   }
 

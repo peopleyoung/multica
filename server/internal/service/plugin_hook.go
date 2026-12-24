@@ -103,6 +103,10 @@ type HookInvocation struct {
 	// grant to reach across the workspace.
 	IssueID pgtype.UUID
 	Input   any
+	// ManagedAsset carries a short-lived, run-scoped grant for a hook that
+	// declared managed asset access. The grant is transport context and must
+	// never be included in the model-visible hook result.
+	ManagedAsset *plugincontract.ManagedAssetInvocation
 	// DeliveryID is stable across retries of the same scheduled occurrence.
 	// PlannedAt is the canonical UTC cron occurrence, not delivery wall time.
 	DeliveryID string
@@ -128,9 +132,10 @@ type hookRequestBody struct {
 	// by the host. Sent because the alternative is every handler reading it out
 	// of client-supplied `input` — unvalidated, and absent entirely for the event
 	// trigger, where no client was involved at all.
-	IssueID string           `json:"issue_id,omitempty"`
-	Actor   hookRequestActor `json:"actor"`
-	Input   json.RawMessage  `json:"input,omitempty"`
+	IssueID      string                                 `json:"issue_id,omitempty"`
+	Actor        hookRequestActor                       `json:"actor"`
+	Input        json.RawMessage                        `json:"input,omitempty"`
+	ManagedAsset *plugincontract.ManagedAssetInvocation `json:"managed_asset,omitempty"`
 	// Config is the installation's non-secret configuration, the values an
 	// administrator typed into the host-rendered form. Sent because the handler
 	// has no other way to read them — the Action API deliberately has no config
@@ -405,6 +410,7 @@ func (s *PluginService) buildHookBody(ctx context.Context, invocation HookInvoca
 		body.IssueID = uuidString(invocation.IssueID)
 	}
 	body.Config = nonSecretConfig(invocation.Installation)
+	body.ManagedAsset = invocation.ManagedAsset
 	if invocation.Input != nil {
 		encoded, err := json.Marshal(invocation.Input)
 		if err != nil {

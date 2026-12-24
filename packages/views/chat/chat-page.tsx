@@ -1,6 +1,5 @@
 "use client";
 
-import { ChatOntology } from "../ontology/chat-ontology";
 import { useEffect, useRef, useState } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 import { ArrowLeft, MessageSquare } from "lucide-react";
@@ -338,16 +337,6 @@ export function ChatPage() {
         onClear={c.handleClearQueuedTasks}
       />
 
-      {c.currentSession && c.currentSession.creator_id === c.user?.id && (
-        <ChatOntology
-          key={`ontology:${c.currentSession.id}`}
-          workspaceId={c.wsId}
-          sessionId={c.currentSession.id}
-          agentId={c.currentSession.agent_id}
-          projectId={c.currentSession.project_id}
-          running={Boolean(c.pendingTaskId)}
-        />
-      )}
       <ChatInput
         onSend={c.handleSend}
         restoreDraftRequest={c.restoreDraftRequest}

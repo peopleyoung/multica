@@ -735,6 +735,12 @@ func (s *PluginService) Uninstall(ctx context.Context, installation db.PluginIns
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	queries := s.Queries.WithTx(tx)
+	if err := queries.DeleteAgentCapabilityBindingsByPluginInstallation(ctx, db.DeleteAgentCapabilityBindingsByPluginInstallationParams{
+		WorkspaceID: installation.WorkspaceID,
+		ProviderID:  uuidString(installation.ID),
+	}); err != nil {
+		return &PluginError{Kind: PluginErrorUnavailable, Message: "delete plugin capability bindings", Err: err}
+	}
 	if err := queries.DeletePluginHookSchedulesByInstallation(ctx, installation.ID); err != nil {
 		return &PluginError{Kind: PluginErrorUnavailable, Message: "delete plugin hook schedules", Err: err}
 	}

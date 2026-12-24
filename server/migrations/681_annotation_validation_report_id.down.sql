@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS annotation_validation_report_id_unique;

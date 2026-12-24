@@ -16,6 +16,12 @@ export { parseWithFallback, setSchemaLogger } from "./schema";
 export type { ParseOptions } from "./schema";
 export { DuplicateIssueErrorBodySchema } from "./schemas";
 export type { DuplicateIssueErrorBody } from "./schemas";
+export { AnnotationLabelSchema, AnnotationShapeSchema, AnnotationTaskSchema, AnnotationTaskItemSchema, AnnotationValidationReportSchema, AnnotationReviewItemsSchema, AnnotationTaskChangeRequestSchema, AnnotationReleaseCandidateSchema, AnnotationReleasePreparationSchema } from './annotation-schemas';
+export type { AnnotationLabel, AnnotationShape, AnnotationTask, AnnotationTaskItem, AnnotationValidationReport, AnnotationReviewItem, AnnotationReviewItemsPage, AnnotationTaskChangeRequest, AnnotationReleaseCandidate, AnnotationReleasePreparation, CreateAnnotationTaskInput } from './annotation-schemas';
+export { DataOperationSchema } from "./data-operation-schemas";
+export type { DataOperation, CreateDataOperationInput } from "./data-operation-schemas";
+export { AssetWorkflowLinksSchema } from "./asset-workflow-schemas";
+export type { AssetWorkflowLinks } from "./asset-workflow-schemas";
 export { WSClient } from "./ws-client";
 
 import type { ApiClient as ApiClientType } from "./client";

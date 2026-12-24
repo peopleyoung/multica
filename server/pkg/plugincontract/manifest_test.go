@@ -94,6 +94,30 @@ func TestParseManifestAcceptsScheduledHook(t *testing.T) {
 	}
 }
 
+func TestParseManifestRejectsMCPManagedAssetDeclaration(t *testing.T) {
+	raw := mutate(t, func(doc map[string]any) {
+		doc["scopes"] = []any{"issues:read", "comments:write", "storage:user", "net:example.com", ScopeDatasetRead}
+		contributes := doc["contributes"].(map[string]any)
+		hook := contributes["hooks"].([]any)[0].(map[string]any)
+		hook["triggers"] = []any{TriggerAgent}
+		hook["transport"] = map[string]any{"type": TransportMCP, "url": "https://example.com/mcp"}
+		hook["managed_assets"] = []any{map[string]any{
+			"tool":   "transform",
+			"mode":   ManagedAssetAsync,
+			"result": ManagedAssetDataset,
+			"arguments": map[string]any{
+				"asset_id":        "asset_id",
+				"version_id":      "version_id",
+				"idempotency_key": "idempotency_key",
+			},
+		}}
+	})
+	_, _, err := ParseManifest(raw)
+	if err == nil || !strings.Contains(err.Error(), "MCP managed assets require tools/list metadata support") {
+		t.Fatalf("error = %v, want MCP managed asset support error", err)
+	}
+}
+
 func TestParseManifestValidatesScheduledHookContract(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -15,7 +15,7 @@ function hook(overrides: Partial<PluginHook>): PluginHook {
 }
 
 function tool(overrides: Partial<PluginMCPTool>): PluginMCPTool {
-  return { name: "search", description: "", schema_digest: "", approved: false, drifted: false, ...overrides };
+  return { name: "search", description: "", schema_digest: "", managed_assets_digest: "", approved: false, drifted: false, ...overrides };
 }
 
 describe("mcpHooks", () => {

@@ -203,19 +203,9 @@ const listEnabledAgentMcpServers = `-- name: ListEnabledAgentMcpServers :many
 SELECT s.name, s.config
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
-LEFT JOIN nuwa_agent_config ontology ON ontology.agent_id = ams.agent_id AND ontology.workspace_id = s.workspace_id
-WHERE ams.agent_id = $1 AND ams.enabled
-  AND (NOT $2::boolean OR NOT EXISTS (
-      SELECT 1 FROM jsonb_each(COALESCE(ontology.binding -> 'remote_tools', '{}'::jsonb)) AS tool
-      WHERE tool.value ->> 'server_id' = s.id::text
-  ))
+WHERE ams.agent_id = $1 AND ams.enabled = TRUE
 ORDER BY s.name ASC
 `
-
-type ListEnabledAgentMcpServersParams struct {
-	AgentID            pgtype.UUID `json:"agent_id"`
-	UsesOntologyBroker bool        `json:"uses_ontology_broker"`
-}
 
 type ListEnabledAgentMcpServersRow struct {
 	Name   string `json:"name"`
@@ -225,9 +215,8 @@ type ListEnabledAgentMcpServersRow struct {
 // Claim path: only bound AND enabled servers reach the runtime. An unbound
 // workspace server is invisible to this agent — creating one gives it to
 // nobody until someone adds it here.
-// Ontology-mapped workspace servers are reached through the scoped tool broker.
-func (q *Queries) ListEnabledAgentMcpServers(ctx context.Context, arg ListEnabledAgentMcpServersParams) ([]ListEnabledAgentMcpServersRow, error) {
-	rows, err := q.db.Query(ctx, listEnabledAgentMcpServers, arg.AgentID, arg.UsesOntologyBroker)
+func (q *Queries) ListEnabledAgentMcpServers(ctx context.Context, agentID pgtype.UUID) ([]ListEnabledAgentMcpServersRow, error) {
+	rows, err := q.db.Query(ctx, listEnabledAgentMcpServers, agentID)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -177,6 +178,26 @@ type discoveredTool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	Metadata    json.RawMessage `json:"_meta,omitempty"`
+}
+
+func managedAssetMetadata(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var metadata map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return nil, err
+	}
+	managed, ok := metadata["com.multica/managed-assets"]
+	if !ok {
+		return nil, nil
+	}
+	canonical, err := canonicalJSON(managed)
+	if err != nil {
+		return nil, err
+	}
+	return canonical, nil
 }
 
 // SupportedProtocolVersions is the MCP protocol revisions this build speaks,
@@ -186,44 +207,6 @@ func SupportedProtocolVersions() []string {
 }
 
 func Discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVersions []string, headers http.Header) ([]Tool, string, error) {
-	return discover(ctx, rawEndpoint, allowedHosts, protocolVersions, headers, nil)
-}
-
-// CallPinnedTool verifies the tool contract in the same session used for the call.
-func CallPinnedTool(ctx context.Context, endpoint string, headers http.Header, name, digest string, arguments map[string]any) (json.RawMessage, error) {
-	var output json.RawMessage
-	_, _, err := discover(ctx, endpoint, nil, nil, headers, func(client *http.Client, url *url.URL, sessionID string, tool Tool) error {
-		if tool.Name != name {
-			return nil
-		}
-		if digest == "" || tool.SchemaDigest != digest {
-			return errors.New("remote MCP tool contract changed")
-		}
-		response, _, err := call(ctx, client, url, headers, sessionID, map[string]any{
-			"jsonrpc": "2.0", "method": "tools/call", "id": "multica-ontology",
-			"params": map[string]any{"name": name, "arguments": arguments},
-		})
-		if err != nil {
-			return err
-		}
-		var result struct {
-			Content           []json.RawMessage `json:"content"`
-			StructuredContent json.RawMessage   `json:"structuredContent"`
-			IsError           bool              `json:"isError"`
-		}
-		if json.Unmarshal(response.Result, &result) != nil || (result.Content == nil && len(result.StructuredContent) == 0) {
-			return errors.New("remote MCP tool returned an invalid result")
-		}
-		output = response.Result
-		return nil
-	})
-	if err == nil && len(output) == 0 {
-		err = errors.New("remote MCP tool is unavailable")
-	}
-	return output, err
-}
-
-func discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVersions []string, headers http.Header, onTool func(*http.Client, *url.URL, string, Tool) error) ([]Tool, string, error) {
 	endpoint, err := ValidatePublicHTTPSEndpoint(ctx, rawEndpoint, allowedHosts, nil)
 	if err != nil {
 		return nil, "", err
@@ -262,65 +245,81 @@ func discover(ctx context.Context, rawEndpoint string, allowedHosts, protocolVer
 	}); err != nil {
 		return nil, "", fmt.Errorf("confirm remote MCP initialization: %w", err)
 	}
+	listHeaders := headers.Clone()
+	if listHeaders == nil {
+		listHeaders = make(http.Header)
+	}
+	listHeaders.Set("Mcp-Protocol-Version", initialized.ProtocolVersion)
+	listHeaders.Set("Mcp-Session-Id", sessionID)
+	tools, err := ListTools(ctx, client, endpoint, listHeaders)
+	if err != nil {
+		return nil, "", err
+	}
+	digest, err := ToolSetDigest(tools)
+	if err != nil {
+		return nil, "", err
+	}
+	return tools, digest, nil
+}
+
+// ListTools reads the current tool contracts using an existing MCP session.
+// Callers supply the same credential and protocol headers used for tool calls.
+func ListTools(ctx context.Context, client *http.Client, endpoint *url.URL, headers http.Header) ([]Tool, error) {
+	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	defer cancel()
+	requestID := rand.Text()
 	tools := make([]Tool, 0)
 	seen, cursors := map[string]bool{}, map[string]bool{}
 	cursor := ""
 	for page := 0; ; page++ {
 		if page >= 128 {
-			return nil, "", errors.New("remote MCP tools/list exceeded 128 pages")
+			return nil, errors.New("remote MCP tools/list exceeded 128 pages")
 		}
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
-		toolsResponse, _, err := call(ctx, client, endpoint, headers, sessionID, map[string]any{
-			"jsonrpc": "2.0", "id": page + 2, "method": "tools/list", "params": params,
+		toolsResponse, _, err := call(ctx, client, endpoint, headers, "", map[string]any{
+			"jsonrpc": "2.0", "id": fmt.Sprintf("%s-%d", requestID, page), "method": "tools/list", "params": params,
 		})
 		if err != nil {
-			return nil, "", fmt.Errorf("list remote MCP tools: %w", err)
+			return nil, fmt.Errorf("list remote MCP tools: %w", err)
 		}
 		var result struct {
 			Tools      []discoveredTool `json:"tools"`
 			NextCursor string           `json:"nextCursor"`
 		}
 		if err := json.Unmarshal(toolsResponse.Result, &result); err != nil {
-			return nil, "", fmt.Errorf("decode tools/list result: %w", err)
+			return nil, fmt.Errorf("decode tools/list result: %w", err)
 		}
 		for _, tool := range result.Tools {
 			if strings.TrimSpace(tool.Name) == "" || seen[tool.Name] {
-				return nil, "", errors.New("remote MCP returned an invalid or duplicate tool name")
+				return nil, errors.New("remote MCP returned an invalid or duplicate tool name")
 			}
 			if len(tools) >= 4096 {
-				return nil, "", errors.New("remote MCP tool inventory exceeded 4096 tools")
+				return nil, errors.New("remote MCP tool inventory exceeded 4096 tools")
 			}
 			seen[tool.Name] = true
 			canonical, err := canonicalJSON(tool.InputSchema)
 			if err != nil {
-				return nil, "", fmt.Errorf("tool %q input schema: %w", tool.Name, err)
+				return nil, fmt.Errorf("tool %q input schema: %w", tool.Name, err)
 			}
-			tools = append(tools, Tool{Name: tool.Name, Description: tool.Description, InputSchema: canonical, SchemaDigest: DigestBytes(canonical)})
+			managedAssets, err := managedAssetMetadata(tool.Metadata)
+			if err != nil {
+				return nil, fmt.Errorf("tool %q managed asset metadata: %w", tool.Name, err)
+			}
+			tools = append(tools, Tool{Name: tool.Name, Description: tool.Description, InputSchema: canonical, SchemaDigest: DigestBytes(canonical), ManagedAssets: managedAssets})
 		}
 		if result.NextCursor == "" {
 			break
 		}
 		if cursors[result.NextCursor] {
-			return nil, "", errors.New("remote MCP repeated a pagination cursor")
+			return nil, errors.New("remote MCP repeated a pagination cursor")
 		}
 		cursors[result.NextCursor], cursor = true, result.NextCursor
 	}
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
-	digest, err := ToolSetDigest(tools)
-	if err != nil {
-		return nil, "", err
-	}
-	if onTool != nil {
-		for _, tool := range tools {
-			if err := onTool(client, endpoint, sessionID, tool); err != nil {
-				return nil, "", err
-			}
-		}
-	}
-	return tools, digest, nil
+	return tools, nil
 }
 
 func containsString(values []string, wanted string) bool {

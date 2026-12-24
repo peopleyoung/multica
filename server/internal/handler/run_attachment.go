@@ -3,8 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -17,31 +15,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
-
-// nativeAttachment always reads the storage object through the API. No signed
-// URL, redirect, raw path, or storage credential enters a model request.
-func (h *Handler) nativeAttachment(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, []byte, error) {
-	if batch, err := pa.TaskBatch(task.Context); err != nil {
-		return db.Attachment{}, nil, err
-	} else if batch != nil {
-		return h.nativePreannotationAttachment(r, task, id)
-	}
-	att, err := h.nativeAttachmentRecord(r, task, id)
-	if err != nil {
-		return db.Attachment{}, nil, err
-	}
-	maxBytes := nativeAttachmentByteLimit(att.ContentType)
-	if att.SizeBytes > maxBytes {
-		return db.Attachment{}, nil, fmt.Errorf("native attachment exceeds %d-byte limit", maxBytes)
-	}
-	reader, err := h.Storage.GetReader(r.Context(), h.Storage.KeyFromURL(att.Url))
-	if err != nil {
-		return db.Attachment{}, nil, errors.New("attachment object unavailable")
-	}
-	defer reader.Close()
-	data, err := readNativeAttachmentData(reader, maxBytes)
-	return att, data, err
-}
 
 func (h *Handler) nativeAttachmentRecord(r *http.Request, task db.AgentTaskQueue, id string) (db.Attachment, error) {
 	uuid, err := util.ParseUUID(id)
@@ -69,10 +42,15 @@ func nativeAttachmentByteLimit(contentType string) int64 {
 	return 20 << 20
 }
 
+var errNativeAttachmentTooLarge = errors.New("attachment exceeds read limit")
+
 func readNativeAttachmentData(reader io.Reader, limit int64) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(reader, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, errors.New("attachment exceeds read limit")
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errNativeAttachmentTooLarge
 	}
 	return data, nil
 }

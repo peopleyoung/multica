@@ -142,6 +142,125 @@ describe("ApiClient agent conversation-starter compatibility", () => {
   });
 });
 
+describe("ApiClient agent capability bindings", () => {
+  const candidate = {
+    provider: "plugin_hook",
+    provider_id: "installation-1",
+    provider_version: "1.2.0",
+    provider_digest: "manifest-digest",
+    capability_key: "inspect",
+    name: "Dataset inspector",
+    description: "Inspect a dataset",
+    tools: [{ name: "inspect_tool", description: "Inspect", schema_digest: "schema-1", managed_assets: [] }],
+  };
+  const binding = {
+    id: "binding-1",
+    provider: "plugin_hook",
+    provider_id: "installation-1",
+    provider_version: "1.2.0",
+    provider_digest: "manifest-digest",
+    capability_key: "inspect",
+    tools: ["inspect_tool"],
+    schema_digests: { inspect: "schema-1" },
+    enabled: true,
+    revision: 2,
+  };
+
+  it("parses the catalog and assigned bindings and uses the capability routes", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([candidate]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([binding]), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    expect(await client.listWorkspaceCapabilityCatalog("ws / one")).toEqual([candidate]);
+    expect(await client.listAgentCapabilities("agent-1")).toEqual([binding]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://api.example.test/api/workspaces/ws%20%2F%20one/capability-catalog",
+    );
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "https://api.example.test/api/agents/agent-1/capabilities",
+    );
+  });
+
+  it("writes a selected tool allowlist and uses the per-binding action routes", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(binding), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    expect(await client.addAgentCapability("agent-1", {
+      provider: "plugin_hook",
+      provider_id: "installation-1",
+      provider_version: "1.2.0",
+      provider_digest: "manifest-digest",
+      capability_key: "inspect",
+      tools: ["inspect_tool"],
+      schema_digests: { inspect: "schema-1" },
+      expected_revision: 0,
+    })).toEqual(binding);
+    await client.setAgentCapabilityEnabled("agent-1", "binding-1", false, 2);
+    await client.deleteAgentCapability("agent-1", "binding-1", 3);
+
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: "PUT",
+      body: JSON.stringify({
+        provider: "plugin_hook",
+        provider_id: "installation-1",
+        provider_version: "1.2.0",
+        provider_digest: "manifest-digest",
+        capability_key: "inspect",
+        tools: ["inspect_tool"],
+        schema_digests: { inspect: "schema-1" },
+        expected_revision: 0,
+      }),
+    });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "https://api.example.test/api/agents/agent-1/capabilities/binding-1/enabled",
+    );
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      "https://api.example.test/api/agents/agent-1/capabilities/binding-1",
+    );
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      body: JSON.stringify({ enabled: false, expected_revision: 2 }),
+    });
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      body: JSON.stringify({ expected_revision: 3 }),
+    });
+  });
+});
+
+describe("ApiClient Plugin MCP approval snapshots", () => {
+  it("round-trips discovery metadata and submits the reviewed tool schemas", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        tools: [{ name: "inspect", schema_digest: "tool-digest", approved: false }],
+        installation_version: "1.2.0", manifest_digest: "manifest-digest", authorization_generation: 4,
+      }))
+      .mockResolvedValueOnce(Response.json({ id: "installation-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    const discovery = await client.listPluginMCPTools("ws-1", "installation-1", "data-tools");
+    expect(discovery).toMatchObject({
+      installation_version: "1.2.0", manifest_digest: "manifest-digest", authorization_generation: 4,
+      tools: [{ name: "inspect", schema_digest: "tool-digest" }],
+    });
+    await client.approvePluginMCPTools(
+      "ws-1", "installation-1", "data-tools", ["inspect"], { inspect: "tool-digest" }, { inspect: "" },
+      discovery.installation_version, discovery.manifest_digest, discovery.authorization_generation,
+    );
+
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      tools: ["inspect"], schema_digests: { inspect: "tool-digest" }, managed_assets_digests: { inspect: "" },
+      expected_installation_version: "1.2.0", expected_manifest_digest: "manifest-digest",
+      expected_authorization_generation: 4,
+    });
+  });
+});
+
 describe("ApiClient edit guards", () => {
   it("serializes field baselines for issue and comment writes", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(
@@ -3207,18 +3326,6 @@ describe("ApiClient shared credential across windows", () => {
 
 
 describe("ApiClient workspace models", () => {
-  it("rejects an invalid embedding dimension", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      ok: true, stage: "complete", code: "ok", duration_ms: 20, dimensions: -1,
-    })));
-    const client = new ApiClient("https://api.example.test");
-    expect(await client.testWorkspaceModel("ws-1", {
-      base_url: "https://example.test/v1", model: "embed", purpose: "embedding",
-      capabilities: { streaming_tool_calls: false, json_object: false, image_input: false, context_tokens: 0, max_output_tokens: 0, max_tool_argument_bytes: 0, max_tools: 0 },
-    })).toBeNull();
-    vi.restoreAllMocks();
-  });
   it("falls back safely for malformed list and save responses", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: 23, api_key: "never-return-this" }), { status: 200, headers: { "Content-Type": "application/json" } })));
@@ -3248,31 +3355,9 @@ describe("ApiClient workspace models", () => {
     }]), { status: 200, headers: { "Content-Type": "application/json" } })));
     const client = new ApiClient("https://api.example.test");
     const [model] = await client.listWorkspaceModels("ws-1");
-    expect(model).toMatchObject({ id: "model-1", purpose: "chat", enabled: false, has_api_key: false, is_default: false });
+    expect(model).toMatchObject({ id: "model-1", enabled: false, has_api_key: false, is_default: false });
     expect(model).not.toHaveProperty("api_key");
     expect(model?.capabilities.image_input).toBe(false);
     expect(model?.capabilities.api).toBe("chat_completions");
-  });
-});
-
-describe("ApiClient ontology and annotation", () => {
-  it("handles malformed read responses and rejects malformed mutation receipts", async () => {
-    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: 3, result: [] })));
-    try {
-      const client = new ApiClient("https://api.example.test");
-      expect(await client.getAgentOntology("agent")).toBeNull();
-      expect(await client.getChatOntology("chat")).toBeNull();
-      expect(await client.getPublishedOntology("workspace", "version")).toBeNull();
-      expect(await client.listPublishedOntologies("workspace", "project")).toEqual([]);
-      expect(await client.listChatAnnotationDatasets("chat")).toEqual([]);
-      await expect(client.saveAgentOntology("agent", { extraction_enabled: true, binding: { tools: {} } })).rejects.toThrow("Invalid ontology configuration response");
-      await expect(client.updateChatOntology("chat", { action: "publish", revision: 1 })).rejects.toThrow("Invalid ontology action response");
-      await expect(client.registerAnnotationDataset("workspace", "asset", "version", {})).rejects.toThrow("Invalid annotation dataset response");
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
-      await expect(client.chatAnnotation("chat", { action: "task", version_id: "version" })).rejects.toThrow("Invalid annotation response");
-    } finally {
-      warning.mockRestore();
-    }
   });
 });

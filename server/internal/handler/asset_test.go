@@ -167,10 +167,24 @@ func TestAssetMachineWritesAndWorkspaceIsolation(t *testing.T) {
 			})
 		}
 	}
-	req := s.request("GET", "/assets", s.owner, nil)
-	req.Header.Set("X-Actor-Source", "task_token")
-	testutil.Call(t, testHandler.ListAssets, req).Want(200)
-	req = other.request("GET", "/assets", other.owner, nil)
+	fixture := testutil.New(testPool, s.ws, s.member)
+	runtimeID := fixture.Runtime(t, "Asset reader runtime", testutil.Cols{"owner_id": s.owner})
+	agentID := fixture.Agent(t, "Asset reader", runtimeID)
+	issueID := fixture.Issue(t, "Find dataset assets")
+	taskID := fixture.Task(t, agentID, testutil.Cols{
+		"runtime_id": runtimeID, "issue_id": issueID, "status": "running", "originator_user_id": s.member,
+		"accountable_user_id": s.member, "originator_source": "direct_human",
+	})
+	assetRead := func() *http.Request {
+		return testutil.WithHeaders(s.request("GET", "/assets", s.owner, nil),
+			"X-Actor-Source", "task_token", "X-Agent-ID", agentID, "X-Task-ID", taskID)
+	}
+	testutil.Call(t, testHandler.ListAssets, assetRead()).Want(http.StatusOK)
+	fixture.Exec(t, "UPDATE agent_task_queue SET originator_user_id = $2, accountable_user_id = $2 WHERE id = $1", taskID, other.owner)
+	testutil.Call(t, testHandler.ListAssets, assetRead()).Want(http.StatusForbidden)
+	fixture.Exec(t, "UPDATE agent_task_queue SET originator_user_id = NULL, accountable_user_id = NULL, originator_source = NULL WHERE id = $1", taskID)
+	testutil.Call(t, testHandler.ListAssets, assetRead()).Want(http.StatusForbidden)
+	req := other.request("GET", "/assets", other.owner, nil)
 	req.Header.Set("X-Actor-Source", "task_token")
 	req.Header.Set("X-Workspace-ID", s.ws)
 	testutil.Call(t, testHandler.ListAssets, req).Want(403)

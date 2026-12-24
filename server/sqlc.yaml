@@ -11,13 +11,19 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         overrides:
+          - column: "data_operation_run.plugin_token_hash"
+            go_struct_tag: 'json:"-"'
           - column: "preannotation_workflow.model_config"
             go_struct_tag: 'json:"-"'
           - column: "agent_task_queue.native_model_config"
             go_struct_tag: 'json:"-"'
-          - column: "workspace_model.api_key_encrypted"
+          - column: "dataset_release_candidate.origin_agent_task_id"
             go_struct_tag: 'json:"-"'
-          - column: "nuwa_extraction.embedding_config"
+          - column: "dataset_release_candidate.origin_capability_snapshot_id"
+            go_struct_tag: 'json:"-"'
+          - column: "dataset_release_candidate.annotation_task_revision"
+            go_struct_tag: 'json:"-"'
+          - column: "workspace_model.api_key_encrypted"
             go_struct_tag: 'json:"-"'
           - column: "user.password_hash"
             go_struct_tag: 'json:"-"'

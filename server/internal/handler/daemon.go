@@ -2426,23 +2426,15 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// not — because its absence is what tells an upgraded daemon it is talking
 	// to a server too old to have answered the question (MUL-5811).
 	resp.LeaderRoleResolved = true
-	// Agent-trigger plugin hooks, as tools. A failure here degrades to no
-	// tools rather than failing the claim: a plugin that cannot be listed must
-	// not stop an agent from working on the issue.
-	if h.PluginService != nil && h.pluginsV1Enabled(r.Context()) {
-		if tools, toolErr := h.PluginService.AgentHookTools(r.Context(), parseUUID(runtimeWorkspaceID)); toolErr != nil {
-			slog.Warn("plugins: could not list agent hook tools", "workspace_id", runtimeWorkspaceID, "error", toolErr)
-		} else {
-			resp.PluginHookTools = tools
-		}
-		// mcp-transport hooks ride the EXISTING broker: the connection shape is
-		// what validatePinnedRemoteMCPTools already reads, so an approved tool
-		// that went missing or whose schema drifted refuses at startup without
-		// any new enforcement code.
-		if connections, connErr := h.PluginService.AgentMCPConnections(r.Context(), parseUUID(runtimeWorkspaceID)); connErr != nil {
-			slog.Warn("plugins: could not list agent MCP connections", "workspace_id", runtimeWorkspaceID, "error", connErr)
-		} else if len(connections) > 0 {
-			resp.RemoteMCPConnections = append(resp.RemoteMCPConnections, connections...)
+	if runtime.Provider == "native" {
+		if snapshotErr := h.snapshotClaimedAgentCapabilities(r.Context(), *task, runtimeWorkspaceID, &resp); snapshotErr != nil {
+			if errors.Is(snapshotErr, errAgentCapabilityRevoked) {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount,
+					h.failClaimedTaskBeforeLaunch(r.Context(), task, "An agent capability was revoked or changed before this task started.",
+						taskfailure.ReasonInvalidTaskIdentity, "error_capability_revoked", http.StatusConflict, snapshotErr.Error())
+			}
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount,
+				h.rejectClaimSourceLoad(r.Context(), task, snapshotErr, "agent capability snapshot", "")
 		}
 	}
 	supportsCoalescedComments := requestHasClientCapability(r, protocol.DaemonCapabilityCoalescedCommentsV1)
@@ -2544,9 +2536,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// lands on the agent's next task with nothing to restart. Errors —
 	// including a failed read — leave the agent config untouched: a broken
 	// shared entry must never take away servers the agent runs with today.
-	if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), db.ListEnabledAgentMcpServersParams{
-		AgentID: agent.ID, UsesOntologyBroker: runtime.Provider == "native",
-	}); err != nil {
+	if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), agent.ID); err != nil {
 		slog.Warn("daemon claim: load agent mcp servers failed; using agent mcp_config",
 			"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
 	} else if len(bound) > 0 {

@@ -9,7 +9,6 @@ type ConnectionTest struct {
 	DurationMs     int64             `json:"duration_ms"`
 	Checks         []ConnectionCheck `json:"checks,omitempty"`
 	RuntimeVersion string            `json:"runtime_version,omitempty"`
-	Dimensions     int               `json:"dimensions,omitempty"`
 }
 
 type ConnectionCheck struct {

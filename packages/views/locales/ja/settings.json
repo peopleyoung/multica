@@ -494,6 +494,7 @@
       "unreachable": "プラグインの MCP サーバーに接続できませんでした。",
       "empty": "この MCP サーバーは現在ツールを提供していません。",
       "drifted": "スキーマが変更されました",
+      "requires_tool": "必要なツール：{{tool}}",
       "save": "承認を保存",
       "approved": "承認済みツールを更新しました。"
     },
@@ -1428,10 +1429,6 @@
     "plugins": "インストールするとツール、定期フック、ストレージを追加でき、プラグインごとに権限を付与します。"
   },
   "models": {
-    "purpose": "モデルの用途",
-    "purpose_chat": "チャット",
-    "purpose_embedding": "埋め込み",
-    "purpose_unknown": "不明な用途",
     "api": "API プロトコル",
     "api_help": "エンドポイントが対応するプロトコルを選択します。一部の GPT ゲートウェイではツール呼び出しに Responses が必要です。API のベース URL は変更しません。",
     "title": "モデル",
@@ -1470,9 +1467,6 @@
     "save_failed": "モデルを保存できません",
     "delete_failed": "モデルを削除できません",
     "connection": {
-      "embedding_wait": "埋め込みのエンドポイントを確認しています。",
-      "embedding_success": "{{dimensions}} 次元（{{ms}} ms）。",
-      "embedding_invalid": "プロバイダーから無効なベクトルが返されました。",
       "not_passed": "失敗",
       "passed": "成功",
       "check_detail": "{{stage}}：{{result}}（{{ms}} ms）。",

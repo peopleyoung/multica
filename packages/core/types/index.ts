@@ -11,6 +11,11 @@ export type {
 } from "./issue-status";
 export type {
   Agent,
+  AgentCapabilityBinding,
+  AgentCapabilityCandidate,
+  AgentCapabilityProvider,
+  AgentCapabilityTool,
+  AddAgentCapabilityRequest,
   AgentConversationStarter,
   AgentStatus,
   AgentRuntimeMode,
@@ -114,6 +119,7 @@ export type {
   PluginHookResult,
   PluginInvocation,
   PluginMCPTool,
+  PluginMCPToolList,
   PluginTokenIssue,
 } from "./plugin";
 export type { InboxItem, InboxSeverity, InboxItemType, InboxWorkspaceUnread, ArchivedInboxPage, ArchivedInboxFacets } from "./inbox";

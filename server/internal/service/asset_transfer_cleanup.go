@@ -92,7 +92,44 @@ type ManagedFile struct {
 
 func (s *AssetTransferService) AuthorizeFile(ctx context.Context, ws, asset, version, file, actor pgtype.UUID) (ManagedFile, error) {
 	var grant ManagedFile
+	var expectedAnnotationSHA string
 	err := s.transaction(ctx, ws, actor, func(q *db.Queries, _ db.Member) error {
+		if s.workerAnnotationRelease != nil {
+			task, err := s.annotationReleaseTask(ctx, q, ws, actor)
+			if err != nil || asset != task.AssetID || version != task.AssetVersionID {
+				return ErrAnnotationTaskConflict
+			}
+			item, err := q.GetAnnotationTaskItemByAssetFile(ctx, db.GetAnnotationTaskItemByAssetFileParams{
+				WorkspaceID: ws, TaskID: task.ID, AssetFileID: file,
+			})
+			if err != nil || item.ContentSha256 == "" {
+				return ErrDataOperationDenied
+			}
+			expectedAnnotationSHA = item.ContentSha256
+		}
+		if s.workerDataOperation != nil {
+			if ws != s.workerDataOperation.WorkspaceID || actor != s.workerDataOperation.CreatedBy ||
+				asset != s.workerDataOperation.AssetID || version != s.workerDataOperation.SourceVersionID {
+				return ErrDataOperationDenied
+			}
+			files, err := decodeDataOperationFiles(s.workerDataOperation.SourceFiles)
+			if err != nil {
+				return err
+			}
+			allowed := false
+			for _, snapshot := range files {
+				if snapshot.ID == file.String() {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return ErrDataOperationDenied
+			}
+		}
+		if err := s.authorizePluginOutputVersion(ctx, q, ws, asset, version); err != nil {
+			return err
+		}
 		if _, err := q.GetAsset(ctx, db.GetAssetParams{WorkspaceID: ws, ID: asset}); err != nil {
 			return err
 		}
@@ -104,7 +141,8 @@ func (s *AssetTransferService) AuthorizeFile(ctx context.Context, ws, asset, ver
 		if err != nil {
 			return err
 		}
-		if !f.SizeBytes.Valid || !f.Sha256.Valid || r.SizeBytes != f.SizeBytes.Int64 || r.Sha256 != f.Sha256.String {
+		if !f.SizeBytes.Valid || !f.Sha256.Valid || r.SizeBytes != f.SizeBytes.Int64 || r.Sha256 != f.Sha256.String ||
+			(expectedAnnotationSHA != "" && expectedAnnotationSHA != f.Sha256.String) {
 			return ErrAssetConflict
 		}
 		if r.StoreID != s.Bytes.ID() {

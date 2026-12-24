@@ -59,7 +59,10 @@ require_config "$config" 'MULTICA_APP_URL: http://localhost:3100'
 require_config "$config" 'SMTP_FROM_EMAIL: multica@example.com'
 require_config "$config" 'MULTICA_DATABASE_STARTUP_TIMEOUT: 3m'
 require_config "$config" 'MULTICA_DATABASE_CONNECT_TIMEOUT: 5s'
+require_config "$config" 'MULTICA_DATASET_WORKER_CONCURRENCY: "1"'
 require_config "$config" 'MAINTENANCE_PORT: ""'
+worker_capacity_config="$(MULTICA_DATASET_WORKER_CONCURRENCY=3 docker compose --env-file "$tmp_env" -f docker-compose.selfhost.yml config)"
+require_config "$worker_capacity_config" 'MULTICA_DATASET_WORKER_CONCURRENCY: "3"'
 maintenance_config="$(MAINTENANCE_PORT=6061 docker compose --env-file "$tmp_env" -f docker-compose.selfhost.yml config)"
 require_config "$maintenance_config" 'MAINTENANCE_PORT: "6061"'
 if grep -Eq '(published|target):.*6061' <<<"$maintenance_config"; then

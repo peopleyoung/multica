@@ -56,6 +56,16 @@ type AssetTransferService struct {
 	TxStarter TxStarter
 	Bytes     AssetBytes
 	Policy    AssetStoragePolicy
+
+	scopeGuard              func(context.Context, *db.Queries) error
+	pluginOutputVersion     pgtype.UUID
+	workerDataOperation     *db.DataOperationRun
+	workerAnnotationRelease *annotationReleaseWorkerScope
+	serviceIdentity         bool
+}
+
+type annotationReleaseWorkerScope struct {
+	Preparation db.AnnotationReleasePreparation
 }
 
 func (p AssetStoragePolicy) Validate() error {
@@ -91,9 +101,36 @@ func (s *AssetTransferService) transaction(ctx context.Context, ws, actor pgtype
 	if _, err = q.LockAssetTransferWorkspace(ctx, ws); err != nil {
 		return err
 	}
-	member, err := q.LockAssetTransferMember(ctx, db.LockAssetTransferMemberParams{WorkspaceID: ws, UserID: actor})
-	if err != nil {
-		return err
+	var member db.Member
+	if s.workerDataOperation != nil {
+		if ws != s.workerDataOperation.WorkspaceID || actor != s.workerDataOperation.CreatedBy {
+			return ErrDataOperationDenied
+		}
+		current, err := q.LockDataOperation(ctx, db.LockDataOperationParams{
+			WorkspaceID: ws, ID: s.workerDataOperation.ID,
+		})
+		if err != nil || current.LeaseToken != s.workerDataOperation.LeaseToken || current.Status != "running" ||
+			current.CancelRequested || current.PauseRequested {
+			return ErrDataOperationConflict
+		}
+	} else if s.workerAnnotationRelease != nil {
+		if _, err := s.annotationReleaseTask(ctx, q, ws, actor); err != nil {
+			return err
+		}
+	} else if s.serviceIdentity {
+		if s.scopeGuard == nil {
+			return ErrDataOperationDenied
+		}
+	} else {
+		member, err = q.LockAssetTransferMember(ctx, db.LockAssetTransferMemberParams{WorkspaceID: ws, UserID: actor})
+		if err != nil {
+			return err
+		}
+	}
+	if s.scopeGuard != nil {
+		if err := s.scopeGuard(ctx, q); err != nil {
+			return err
+		}
 	}
 	if err = fn(q, member); err != nil {
 		return err
@@ -144,10 +181,40 @@ func (s *AssetTransferService) ownerUpload(ctx context.Context, q *db.Queries, w
 	if err == nil && u.StoreID != s.Bytes.ID() {
 		err = ErrAssetStorageDisabled
 	}
+	if err == nil {
+		err = s.authorizePluginOutputVersion(ctx, q, ws, u.AssetID, u.VersionID)
+	}
 	return u, err
+}
+
+func (s *AssetTransferService) authorizePluginOutputVersion(ctx context.Context, q *db.Queries, ws, asset, version pgtype.UUID) error {
+	if s.pluginOutputVersion.Valid {
+		if s.pluginOutputVersion != version {
+			return ErrDataOperationDenied
+		}
+		return nil
+	}
+	incomplete, err := q.HasIncompletePluginDataOperationOutput(ctx, db.HasIncompletePluginDataOperationOutputParams{
+		WorkspaceID: ws, AssetID: asset, OutputVersionID: version,
+	})
+	if err == nil && incomplete {
+		return ErrAssetConflict
+	}
+	return err
 }
 func (s *AssetTransferService) draft(ctx context.Context, q *db.Queries, ws, asset, version, file pgtype.UUID, revision int64) (db.AssetVersion, db.AssetFile, error) {
 	var f db.AssetFile
+	if s.workerDataOperation != nil {
+		if ws != s.workerDataOperation.WorkspaceID || asset != s.workerDataOperation.AssetID {
+			return db.AssetVersion{}, f, ErrDataOperationDenied
+		}
+		operation, err := q.GetDataOperation(ctx, db.GetDataOperationParams{
+			WorkspaceID: ws, ID: s.workerDataOperation.ID,
+		})
+		if err != nil || operation.OutputVersionID != version {
+			return db.AssetVersion{}, f, ErrDataOperationDenied
+		}
+	}
 	a, err := q.LockAsset(ctx, db.LockAssetParams{WorkspaceID: ws, ID: asset})
 	if err != nil {
 		return db.AssetVersion{}, f, err
@@ -159,8 +226,43 @@ func (s *AssetTransferService) draft(ctx context.Context, q *db.Queries, ws, ass
 	if a.ArchivedAt.Valid || v.PublicationStatus != "draft" || v.Revision != revision {
 		return v, f, ErrAssetConflict
 	}
+	if err := s.authorizePluginOutputVersion(ctx, q, ws, asset, version); err != nil {
+		return v, f, err
+	}
+	candidate, err := q.GetDatasetReleaseCandidateForVersion(ctx, db.GetDatasetReleaseCandidateForVersionParams{
+		WorkspaceID: ws, AssetID: asset, AssetVersionID: version,
+	})
+	if err == nil && candidate.Status != "preparing" {
+		return v, f, ErrAssetConflict
+	}
+	if err == nil && s.workerAnnotationRelease != nil && candidate.AnnotationTaskID != s.workerAnnotationRelease.Preparation.AnnotationTaskID {
+		return v, f, ErrDataOperationDenied
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return v, f, err
+	}
 	f, err = q.GetAssetFile(ctx, db.GetAssetFileParams{WorkspaceID: ws, AssetID: asset, VersionID: version, ID: file})
 	return v, f, err
+}
+
+func (s *AssetTransferService) annotationReleaseTask(ctx context.Context, q *db.Queries, workspaceID, actorID pgtype.UUID) (db.AnnotationTask, error) {
+	scope := s.workerAnnotationRelease
+	if scope == nil || workspaceID != scope.Preparation.WorkspaceID || actorID != scope.Preparation.CreatedBy {
+		return db.AnnotationTask{}, ErrDataOperationDenied
+	}
+	current, err := q.GetAnnotationReleasePreparation(ctx, db.GetAnnotationReleasePreparationParams{
+		WorkspaceID: workspaceID, ID: scope.Preparation.ID,
+	})
+	if err != nil || current.Status != "running" || current.LeaseToken != scope.Preparation.LeaseToken {
+		return db.AnnotationTask{}, ErrDataOperationConflict
+	}
+	task, err := q.GetAnnotationTask(ctx, db.GetAnnotationTaskParams{
+		WorkspaceID: workspaceID, ID: current.AnnotationTaskID,
+	})
+	if err != nil || task.Status != "submitted" || task.Revision != current.AnnotationTaskRevision {
+		return db.AnnotationTask{}, ErrAnnotationTaskConflict
+	}
+	return task, nil
 }
 func (s *AssetTransferService) current(ctx context.Context, q *db.Queries, u db.AssetUploadSession) error {
 	if u.State == "cancelled" || u.State == "expired" || !u.ExpiresAt.Time.After(time.Now()) {
@@ -200,6 +302,9 @@ func (s *AssetTransferService) Reserve(ctx context.Context, ws, asset, version, 
 		if e == nil {
 			if prior.AssetID != asset || prior.VersionID != version || prior.FileID != file || prior.Revision != in.Revision || (in.AttachmentSource.Valid && (prior.SourceKind != "attachment" || prior.SourceReferenceID != in.AttachmentSource)) {
 				return ErrAssetConflict
+			}
+			if err := s.authorizePluginOutputVersion(ctx, q, ws, asset, version); err != nil {
+				return err
 			}
 			if prior.StoreID != s.Bytes.ID() {
 				return ErrAssetStorageDisabled

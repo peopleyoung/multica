@@ -26,11 +26,6 @@ vi.mock("./components/chat-message-list", () => ({
   ),
   ChatMessageSkeleton: () => <div>chat-message-skeleton</div>,
 }));
-vi.mock("../ontology/chat-ontology", () => ({
-  ChatOntology: ({ sessionId }: { sessionId: string }) => (
-    <div data-testid="chat-ontology">{sessionId}</div>
-  ),
-}));
 vi.mock("./components/chat-input", () => ({
   ChatInput: () => <div>chat-input</div>,
 }));
@@ -275,7 +270,7 @@ beforeEach(() => {
 });
 
 describe("ChatPage URL synchronization", () => {
-  it.each([DESKTOP, FOLD_INNER])("replaces the previous conversation with the ontology panel mounted at width %i", (width) => {
+  it.each([DESKTOP, FOLD_INNER])("replaces the previous conversation when switching sessions at width %i", (width) => {
     layout.width = width;
     showConversation.current = true;
     renderPage("session=session-1");
@@ -285,8 +280,6 @@ describe("ChatPage URL synchronization", () => {
 
       expect(screen.getAllByTestId("chat-message-list")).toHaveLength(1);
       expect(screen.getByTestId("chat-message-list")).toHaveTextContent(`Messages for ${sessionId}`);
-      expect(screen.getAllByTestId("chat-ontology")).toHaveLength(1);
-      expect(screen.getByTestId("chat-ontology")).toHaveTextContent(sessionId);
     }
   });
 

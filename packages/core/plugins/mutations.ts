@@ -84,7 +84,17 @@ export function useSetPluginEnabled(wsId: string) {
 export function useApprovePluginMCPTools(wsId: string, installationId: string, hookKey: string) {
   const invalidate = useInvalidatePlugins(wsId);
   return useMutation({
-    mutationFn: (tools: string[]) => api.approvePluginMCPTools(wsId, installationId, hookKey, tools),
+    mutationFn: (input: {
+      tools: string[];
+      schemaDigests: Record<string, string>;
+      managedAssetsDigests: Record<string, string>;
+      expectedInstallationVersion: string;
+      expectedManifestDigest: string;
+      expectedAuthorizationGeneration: number;
+    }) => api.approvePluginMCPTools(
+      wsId, installationId, hookKey, input.tools, input.schemaDigests, input.managedAssetsDigests, input.expectedInstallationVersion,
+      input.expectedManifestDigest, input.expectedAuthorizationGeneration,
+    ),
     onSettled: invalidate,
   });
 }

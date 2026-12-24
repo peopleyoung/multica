@@ -26,7 +26,7 @@
 //     queued_expired, runtime_offline, runtime_reconnect_timeout,
 //     runtime_recovery, timeout, iteration_limit, agent_blocked,
 //     api_invalid_request, skill_bundle_unavailable,
-//     runtime_cli_timeout, environment_prepare_failed,
+//     runtime_cli_timeout, environment_prepare_failed, attachment_unavailable,
 //     invalid_task_identity, runtime_access_denied
 //
 //   - 14 agent-side values (with `agent_error.` prefix) produced by
@@ -169,6 +169,9 @@ const (
 	// session was touched.
 	ReasonEnvironmentPrepareFailed Reason = "environment_prepare_failed"
 
+	// The platform could not supply an attachment before the agent launched.
+	ReasonAttachmentUnavailable Reason = "attachment_unavailable"
+
 	// ReasonInvalidTaskIdentity: the daemon refused a claimed task because
 	// the task row's authoritative agent_id was absent or disagreed with the
 	// nested agent payload. The agent process is never launched. This is
@@ -271,7 +274,7 @@ const (
 	ReasonAgentUnknown Reason = "agent_error.unknown"
 )
 
-// allReasons is the canonical ordered list of the 27 reasons. Order is
+// allReasons is the canonical ordered list of reasons. Order is
 // stable so callers (e.g. Prometheus collectors that pre-warm series via
 // AllReasons) can build deterministic label sets across restarts.
 //
@@ -293,6 +296,7 @@ var allReasons = []Reason{
 	ReasonSkillBundleUnavailable,
 	ReasonRuntimeCLITimeout,
 	ReasonEnvironmentPrepareFailed,
+	ReasonAttachmentUnavailable,
 	ReasonInvalidTaskIdentity,
 	ReasonRuntimeAccessDenied,
 	ReasonNativeToolOutcomeUnknown,

@@ -16,6 +16,9 @@ import (
 // startup rather than per-call matters.
 var providerHTTP5xxRe = regexp.MustCompile(`(^|[^0-9])5[0-9][0-9]([^0-9]|$)`)
 
+// Attachment requests can fail before any provider is contacted.
+var attachmentFailure = regexp.MustCompile(`^POST /api/daemon/tasks/[^/ ]+/harness/attachment returned [45][0-9]{2}:`)
+
 // httpAuthCodeRe / httpQuotaCodeRe / httpCapacityCodeRe match specific 3-digit
 // HTTP status codes only when they are NOT embedded in a longer number, using
 // the same digit-boundary guard as providerHTTP5xxRe. Without this guard the
@@ -87,6 +90,8 @@ func Classify(rawError string) Reason {
 	lower := strings.ToLower(trimmed)
 
 	switch {
+	case attachmentFailure.MatchString(trimmed):
+		return ReasonAttachmentUnavailable
 	case strings.Contains(lower, "native tool outcome is unknown"),
 		strings.Contains(lower, "native tool interrupted; outcome is unknown"):
 		return ReasonNativeToolOutcomeUnknown
@@ -553,6 +558,9 @@ var legacyUsageLimit403Reasons = map[string]bool{
 // can be deleted once no daemon old enough to produce its wire shape is still
 // reporting.
 func NormalizeDaemonReason(reason, rawError string) Reason {
+	if reason == string(ReasonAgentProviderAuthOrAccess) && attachmentFailure.MatchString(strings.TrimSpace(rawError)) {
+		return ReasonAttachmentUnavailable
+	}
 	if legacyConcurrentRequestLimitReasons[reason] &&
 		strings.Contains(strings.ToLower(rawError), concurrentRequestLimitWitness) {
 		return ReasonAgentProviderCapacityOrRateLimit

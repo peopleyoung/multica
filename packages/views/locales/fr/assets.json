@@ -1,14 +1,11 @@
 {
-  "annotation": {
-    "register": "Enregistrer le jeu de données d’annotation",
-    "manifest_help": "Importez un fichier JSON contenant la spécification et les chemins relatifs des images de cette version.",
-    "manifest": "Manifeste d’annotation",
-    "example": "Exemple de manifeste",
-    "registered": "Jeu de données enregistré pour l’annotation.",
-    "invalid": "Sélectionnez un manifeste valide.",
-    "missing_image": "L’image {{path}} est absente de cette version."
-  },
   "title": "Actifs",
+  "workflow": "Annotation et traitement",
+  "release_candidate": "Version candidate d’annotation",
+  "open_annotation_task": "Ouvrir la tâche d’annotation",
+  "data_operation": "Opération de données",
+  "workflow_source_version": "Version source",
+  "output_version": "Version produite",
   "create": "Enregistrer un actif",
   "name": "Nom",
   "kind": "Type",

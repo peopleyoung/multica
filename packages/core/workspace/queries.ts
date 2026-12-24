@@ -1,6 +1,6 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { Agent, Squad, Workspace } from "../types";
+import type { Agent, AgentCapabilityBinding, AgentCapabilityCandidate, Squad, Workspace } from "../types";
 
 export const workspaceKeys = {
   models: (wsId: string) => ["workspaces", wsId, "models"] as const,
@@ -22,6 +22,9 @@ export const workspaceKeys = {
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
   assigneeFrequency: (wsId: string) => ["workspaces", wsId, "assignee-frequency"] as const,
   mcpServers: (wsId: string) => ["workspaces", wsId, "mcp-servers"] as const,
+  capabilityCatalog: (wsId: string) => ["workspaces", wsId, "capability-catalog"] as const,
+  agentCapabilities: (wsId: string, agentId: string) =>
+    ["workspaces", wsId, "agents", agentId, "capabilities"] as const,
 };
 
 export function workspaceModelsOptions(wsId: string) {
@@ -206,6 +209,22 @@ export function workspaceMcpServersOptions(wsId: string) {
     queryKey: workspaceKeys.mcpServers(wsId),
     queryFn: () => api.listWorkspaceMcpServers(wsId),
     enabled: wsId !== "",
+  });
+}
+
+export function workspaceCapabilityCatalogOptions(wsId: string) {
+  return queryOptions<AgentCapabilityCandidate[]>({
+    queryKey: workspaceKeys.capabilityCatalog(wsId),
+    queryFn: () => api.listWorkspaceCapabilityCatalog(wsId),
+    enabled: wsId !== "",
+  });
+}
+
+export function agentCapabilitiesOptions(wsId: string, agentId: string) {
+  return queryOptions<AgentCapabilityBinding[]>({
+    queryKey: workspaceKeys.agentCapabilities(wsId, agentId),
+    queryFn: () => api.listAgentCapabilities(agentId),
+    enabled: wsId !== "" && agentId !== "",
   });
 }
 

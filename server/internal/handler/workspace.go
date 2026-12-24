@@ -1227,8 +1227,50 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			run:  func() error { return deleteWorkspaceTasks(ctx, qtx, requester.WorkspaceID) },
 		},
 		{
+			name: "cancel queued data operations",
+			run:  func() error { return qtx.CancelQueuedDataOperationsForWorkspaceDeletion(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "request running data operation cancellation",
+			run: func() error {
+				return qtx.RequestRunningDataOperationCancellationForWorkspaceDeletion(ctx, requester.WorkspaceID)
+			},
+		},
+		{
 			name: "delete leaf data",
 			run:  func() error { return qtx.DeleteWorkspaceLeafData(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete annotation release preparations",
+			run:  func() error { return qtx.DeleteAnnotationReleasePreparationsByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete dataset release candidate events",
+			run:  func() error { return qtx.DeleteDatasetReleaseCandidateEventsByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete dataset release candidates",
+			run:  func() error { return qtx.DeleteDatasetReleaseCandidatesByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete annotation task change requests",
+			run:  func() error { return qtx.DeleteAnnotationTaskChangeRequestsByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete annotation validation reports",
+			run:  func() error { return qtx.DeleteAnnotationValidationReportsByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete annotation submissions",
+			run:  func() error { return qtx.DeleteAnnotationSubmissionsByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete annotation task items",
+			run:  func() error { return qtx.DeleteAnnotationTaskItemsByWorkspace(ctx, requester.WorkspaceID) },
+		},
+		{
+			name: "delete annotation tasks",
+			run:  func() error { return qtx.DeleteAnnotationTasksByWorkspace(ctx, requester.WorkspaceID) },
 		},
 		{
 			name: "delete autopilot runs",
@@ -1347,10 +1389,14 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to delete workspace")
 		return
 	}
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := h.Queries.DeleteTerminalDataOperationsForWorkspace(cleanupCtx, requester.WorkspaceID); err != nil {
+		slog.Warn("workspace delete could not clear terminal data operations", "workspace_id", workspaceID, "error", err)
+	}
+	cleanupCancel()
 	for _, runtimeID := range runtimeIDs {
 		h.NotifyRuntimeGone(uuidToString(runtimeID))
 	}
-	removeOntologyStorage(workspaceID)
 	h.deleteS3Objects(r.Context(), append(sourceContextAttachmentURLs, sourceContextIntentURLs...))
 
 	slog.Info("workspace deleted", append(logger.RequestAttrs(r), "workspace_id", workspaceID)...)

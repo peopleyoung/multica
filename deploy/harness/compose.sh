@@ -10,7 +10,30 @@ set -a
 source "$env_file"
 set +a
 
-exec docker compose --project-directory "$repository_dir" \
+compose=(docker compose --project-directory "$repository_dir" \
   --env-file "$env_file" --project-name multica-harness \
   -f "$repository_dir/docker-compose.selfhost.yml" \
-  -f "$deployment_dir/compose.yml" "$@"
+  -f "$deployment_dir/compose.yml")
+
+command="${1:-}"
+cleanup=false
+if [[ "$command" == build && "${MULTICA_HARNESS_SKIP_CLEANUP:-}" != 1 ]]; then
+  cleanup=true
+elif [[ "$command" == up && "${MULTICA_HARNESS_SKIP_CLEANUP:-}" != 1 ]]; then
+  for argument in "$@"; do
+    [[ "$argument" != --wait ]] || cleanup=true
+  done
+fi
+for argument in "$@"; do
+  case "$argument" in
+    -h|--help|--dry-run) cleanup=false ;;
+  esac
+done
+
+if [[ "$cleanup" == true ]]; then
+  "${compose[@]}" "$@"
+  # Only successful builds and healthy deployments can discard old versions.
+  python3 "$deployment_dir/cleanup.py"
+else
+  exec "${compose[@]}" "$@"
+fi

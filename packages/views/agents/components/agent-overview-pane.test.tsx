@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { configStore } from "@multica/core/config";
 import type { Agent, AgentRuntime } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
@@ -52,6 +53,11 @@ vi.mock("./tabs/mcp-config-tab", () => ({
 }));
 vi.mock("./tabs/integrations-tab", () => ({
   IntegrationsTab: () => <div>integrations-tab</div>,
+}));
+vi.mock("./tabs/agent-extensions-tab", () => ({
+  AgentExtensionsTab: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="agent-extensions-tab" data-can-edit={String(canEdit)} />
+  ),
 }));
 vi.mock("../../common/actor-issues-panel", () => ({
   ActorIssuesPanel: () => <div>actor-issues-panel</div>,
@@ -183,9 +189,37 @@ function openSettings() {
 }
 
 beforeEach(() => {
+  configStore.getState().setFeatureFlags({});
   larkListingRef.current = { installations: [], configured: false };
   slackListingRef.current = { installations: [], configured: false };
   telegramListingRef.current = { installations: [], configured: false };
+});
+
+describe("AgentOverviewPane extension capabilities", () => {
+  it("shows extension bindings for Native agents when Plugins are enabled", () => {
+    configStore.getState().setFeatureFlags({ plugins_v1: true });
+    renderPane([makeRuntime("native")]);
+    openCapabilities();
+    fireEvent.click(screen.getByRole("tab", { name: "Extensions" }));
+    expect(screen.getByTestId("agent-extensions-tab")).toHaveAttribute(
+      "data-can-edit",
+      "true",
+    );
+  });
+
+  it("hides extension bindings for unsupported runtimes", () => {
+    configStore.getState().setFeatureFlags({ plugins_v1: true });
+    renderPane([makeRuntime("claude")]);
+    openCapabilities();
+    expect(screen.queryByRole("tab", { name: "Extensions" })).not.toBeInTheDocument();
+  });
+
+  it("keeps Native extension bindings available when Plugins are disabled", () => {
+    configStore.getState().setFeatureFlags({});
+    renderPane([makeRuntime("native")]);
+    openCapabilities();
+    expect(screen.getByRole("tab", { name: "Extensions" })).toBeInTheDocument();
+  });
 });
 
 describe("AgentOverviewPane MCP tab visibility", () => {

@@ -27,7 +27,6 @@ const model: WorkspaceModel = {
   name: "First model",
   base_url: "https://example.test/v1",
   model: "upstream-a",
-  purpose: "chat",
   has_api_key: true,
   enabled: true,
   is_default: true,
@@ -61,21 +60,6 @@ afterEach(() => {
 });
 
 describe("ModelsTab", () => {
-  it("tests an embedding model from the model editor and reports its dimensions", async () => {
-    vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: true, stage: "complete", code: "ok", duration_ms: 10, dimensions: 1536 });
-    renderModels();
-    await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
-    await userEvent.click(screen.getByRole("combobox", { name: "Model purpose" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Embedding" }));
-    expect(screen.queryByRole("combobox", { name: "API protocol" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Use as workspace default")).toBeChecked();
-    await userEvent.type(screen.getByLabelText("OpenAI-compatible API base URL"), "https://example.test/v1");
-    await userEvent.type(screen.getByLabelText("Model ID"), "embed-v1");
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Test connection" }));
-    expect(await screen.findByText("1536 dimensions (10 ms).")).toBeVisible();
-    expect(api.testWorkspaceModel).toHaveBeenCalledWith("ws-1", expect.objectContaining({ purpose: "embedding", model: "embed-v1" }), undefined, expect.any(AbortSignal));
-  });
-
   it("shows runtime and image failures with completed checks", async () => {
     vi.mocked(api.testWorkspaceModel).mockResolvedValue({ ok: false, stage: "image_result", code: "model_image_input_failed", duration_ms: 123, checks: [{ ok: true, stage: "text", code: "ok", duration_ms: 12 }] });
     renderModels();

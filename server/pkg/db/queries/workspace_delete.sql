@@ -646,6 +646,18 @@ deleted_hook_schedules AS (
     DELETE FROM plugin_hook_schedule
     WHERE installation_id IN (SELECT id FROM installations)
 ),
+deleted_capability_bindings AS (
+    DELETE FROM agent_capability_binding
+    WHERE workspace_id = $1
+),
+deleted_capability_execution_snapshots AS (
+    DELETE FROM agent_capability_execution_snapshot
+    WHERE workspace_id = $1
+),
+deleted_tool_invocation_audit AS (
+    DELETE FROM agent_tool_invocation_audit
+    WHERE workspace_id = $1
+),
 -- Hook call records are workspace-scoped in their own right, so this deletes by
 -- workspace rather than through the installation ids: a row whose installation
 -- was already uninstalled would otherwise survive the workspace it described.

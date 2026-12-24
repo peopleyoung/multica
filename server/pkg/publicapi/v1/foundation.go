@@ -13,10 +13,11 @@ const (
 type CredentialKind string
 
 const (
-	CredentialUserOAuth        CredentialKind = "user_oauth"
-	CredentialPersonalAccess   CredentialKind = "personal_access_token"
-	CredentialPluginInstall    CredentialKind = "plugin_installation"
-	CredentialPluginInvocation CredentialKind = "plugin_invocation"
+	CredentialUserOAuth         CredentialKind = "user_oauth"
+	CredentialPersonalAccess    CredentialKind = "personal_access_token"
+	CredentialPluginInstall     CredentialKind = "plugin_installation"
+	CredentialPluginInvocation  CredentialKind = "plugin_invocation"
+	CredentialManagedAssetGrant CredentialKind = "managed_asset_grant"
 )
 
 type ActorKind string
@@ -65,11 +66,12 @@ const (
 // to the route contract. Surface-specific middleware enforces the credential
 // kind and rate profile; resource authorization enforces workspace and scope.
 type OperationPolicy struct {
-	Credentials []CredentialKind
-	Scope       string
-	Risk        RiskLevel
-	Audit       AuditStatus
-	RateLimits  []RateLimitProfile
+	Credentials     []CredentialKind
+	Scope           string
+	RunScopedScopes bool
+	Risk            RiskLevel
+	Audit           AuditStatus
+	RateLimits      []RateLimitProfile
 }
 
 // PageInfo is the common response metadata for cursor-paginated collections.

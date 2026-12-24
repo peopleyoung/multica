@@ -76,16 +76,10 @@ ORDER BY s.name ASC;
 -- Claim path: only bound AND enabled servers reach the runtime. An unbound
 -- workspace server is invisible to this agent — creating one gives it to
 -- nobody until someone adds it here.
--- Ontology-mapped workspace servers are reached through the scoped tool broker.
 SELECT s.name, s.config
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
-LEFT JOIN nuwa_agent_config ontology ON ontology.agent_id = ams.agent_id AND ontology.workspace_id = s.workspace_id
-WHERE ams.agent_id = sqlc.arg(agent_id) AND ams.enabled
-  AND (NOT sqlc.arg(uses_ontology_broker)::boolean OR NOT EXISTS (
-      SELECT 1 FROM jsonb_each(COALESCE(ontology.binding -> 'remote_tools', '{}'::jsonb)) AS tool
-      WHERE tool.value ->> 'server_id' = s.id::text
-  ))
+WHERE ams.agent_id = $1 AND ams.enabled = TRUE
 ORDER BY s.name ASC;
 
 -- name: AddAgentMcpServer :exec

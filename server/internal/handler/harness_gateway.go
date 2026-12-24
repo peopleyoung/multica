@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
@@ -205,6 +206,22 @@ func (h *Handler) HarnessModelProxy(w http.ResponseWriter, r *http.Request) {
 			writeHarnessUploadTimeout(w)
 			return
 		}
+		if errors.Is(err, llm.ErrTransport) {
+			kind := llm.TransportFailureKind(err)
+			slog.Warn("model request transport failed", "task_id", uuidToString(task.ID), "request_id", chimw.GetReqID(ctx), "request_bytes", len(raw), "stage", "upstream_request", "kind", kind)
+			if r.Context().Err() != nil {
+				return
+			}
+			if kind == "timeout" {
+				writeHarnessRequestTimeout(w)
+			} else {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]string{
+					"type": "server_error", "code": "model_transport_error",
+					"message": "model service connection failed before a response was received",
+				}})
+			}
+			return
+		}
 		status := http.StatusBadRequest
 		if errors.Is(err, llm.ErrQuotaExceeded) {
 			status = 429
@@ -214,7 +231,24 @@ func (h *Handler) HarnessModelProxy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, "model request could not be forwarded")
 		return
 	}
-	_ = llm.CopyProxyResponse(w, response)
+	if response.StatusCode == http.StatusRequestTimeout {
+		// Some gateways label HTTP 408 as invalid_request_error. Forwarding that
+		// body makes the official adapter classify a transport timeout as invalid.
+		response.Body.Close()
+		slog.Warn("model service request timed out", "task_id", uuidToString(task.ID), "request_id", chimw.GetReqID(ctx), "request_bytes", len(raw), "stage", "upstream_response", "upstream_status", response.StatusCode)
+		writeHarnessRequestTimeout(w)
+		return
+	}
+	if err := llm.CopyProxyResponse(w, response); err != nil {
+		slog.Warn("model response forwarding failed", "task_id", uuidToString(task.ID), "request_id", chimw.GetReqID(ctx), "stage", "response_stream", "kind", llm.TransportFailureKind(err))
+	}
+}
+
+func writeHarnessRequestTimeout(w http.ResponseWriter) {
+	writeJSON(w, http.StatusRequestTimeout, map[string]any{"error": map[string]string{
+		"type": "request_timeout", "code": "model_request_timeout",
+		"message": "model service request timed out before a response was received",
+	}})
 }
 
 func writeHarnessUploadTimeout(w http.ResponseWriter) {

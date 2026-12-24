@@ -1,4 +1,5 @@
 import "i18next";
+import type annotations from "../locales/en/annotations.json";
 // Pulls in the `ui` namespace augmentation owned by packages/ui — see
 // packages/ui/types/i18next.ts. Side-effect import is required for views'
 // typecheck program to see ui's contribution to `I18nResources`.
@@ -61,6 +62,7 @@ declare global {
     workspace: typeof workspace;
     projects: typeof projects;
     assets: typeof assets;
+    annotations: typeof annotations;
     autopilots: typeof autopilots;
     skills: typeof skills;
     chat: typeof chat;

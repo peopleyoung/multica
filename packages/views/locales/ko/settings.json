@@ -494,6 +494,7 @@
       "unreachable": "플러그인의 MCP 서버에 연결할 수 없습니다.",
       "empty": "이 MCP 서버는 현재 제공하는 도구가 없습니다.",
       "drifted": "스키마가 변경됨",
+      "requires_tool": "{{tool}} 필요",
       "save": "승인 저장",
       "approved": "승인된 도구를 업데이트했습니다."
     },
@@ -1428,10 +1429,6 @@
     "plugins": "설치하면 도구, 예약 훅, 저장소를 추가할 수 있으며 플러그인마다 권한을 부여합니다."
   },
   "models": {
-    "purpose": "모델 용도",
-    "purpose_chat": "대화",
-    "purpose_embedding": "임베딩",
-    "purpose_unknown": "알 수 없는 용도",
     "api": "API 프로토콜",
     "api_help": "엔드포인트가 지원하는 프로토콜을 선택하세요. 일부 GPT 게이트웨이는 도구 호출에 Responses가 필요하며 API 기본 URL은 그대로 유지됩니다.",
     "title": "모델",
@@ -1470,9 +1467,6 @@
     "save_failed": "모델을 저장할 수 없습니다",
     "delete_failed": "모델을 삭제할 수 없습니다",
     "connection": {
-      "embedding_wait": "임베딩 엔드포인트를 확인하는 중입니다.",
-      "embedding_success": "{{dimensions}}차원({{ms}} ms).",
-      "embedding_invalid": "공급자가 잘못된 벡터를 반환했습니다.",
       "not_passed": "실패",
       "passed": "통과",
       "check_detail": "{{stage}}: {{result}} ({{ms}} ms).",

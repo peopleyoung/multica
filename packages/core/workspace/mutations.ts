@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceModelInput, ModelConnectionInput } from "../types/workspace-model";
+import type { AddAgentCapabilityRequest } from "../types";
 import { runtimeKeys } from "../runtimes/queries";
 import { runtimeModelsKeys } from "../runtimes/models";
 import { forgetLocalSearchIndex } from "../search-index/instance";
@@ -214,4 +215,43 @@ export function useSetAgentMcpServerEnabled(agentId: string) {
 export function useRemoveAgentMcpServer(agentId: string) {
   return useAgentMcpMutation(agentId, (serverId: string) =>
     api.removeAgentMcpServer(agentId, serverId));
+}
+
+export function useAddAgentCapability(wsId: string, agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: AddAgentCapabilityRequest) =>
+      api.addAgentCapability(agentId, request),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.agentCapabilities(wsId, agentId),
+      }),
+  });
+}
+
+export function useSetAgentCapabilityEnabled(wsId: string, agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bindingId, enabled, expectedRevision }: {
+      bindingId: string;
+      enabled: boolean;
+      expectedRevision: number;
+    }) => api.setAgentCapabilityEnabled(agentId, bindingId, enabled, expectedRevision),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.agentCapabilities(wsId, agentId),
+      }),
+  });
+}
+
+export function useDeleteAgentCapability(wsId: string, agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bindingId, expectedRevision }: { bindingId: string; expectedRevision: number }) =>
+      api.deleteAgentCapability(agentId, bindingId, expectedRevision),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.agentCapabilities(wsId, agentId),
+      }),
+  });
 }

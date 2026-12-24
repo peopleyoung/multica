@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/harness"
-	"github.com/multica-ai/multica/server/pkg/nuwa"
 )
 
 // Exercise the official Responses adapter and MCP client with a local model.
@@ -151,174 +149,5 @@ func TestHarnessDistributionBusinessUpdateBody(t *testing.T) {
 	result := <-session.Result
 	if result.Status != "completed" || result.Output != "issue updated" || !session.TerminalObserved() || steps.Load() != 4 || reads.Load() != 1 || updates.Load() != 1 {
 		t.Fatalf("result %+v; steps=%d reads=%d updates=%d", result, steps.Load(), reads.Load(), updates.Load())
-	}
-}
-
-func TestHarnessDistributionOntologyChat(t *testing.T) {
-	root := os.Getenv("MULTICA_TEST_HARNESS_DIR")
-	if root == "" {
-		t.Skip("managed fake-model distribution not supplied")
-	}
-	distribution, err := harness.DistributionAt(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const extraction = "nuwa_extract"
-	const readOntology = "nuwa_read_ontology"
-	const preview = "annotation_preview"
-	const remote = "nuwa_mcp_inspect"
-	var calls, steps atomic.Int32
-	task := Task{
-		ID: "ontology-run", WorkspaceID: "workspace", ChatSessionID: "chat",
-		ChatMessage: "Use the approved annotation rules to inspect IMG-01.",
-		Attempt:     2, DispatchedAt: "2026-12-03T08:00:00Z",
-	}
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer mdt_fixture" {
-			t.Error("missing run credential")
-			w.WriteHeader(403)
-			return
-		}
-		prefix := "/api/daemon/tasks/" + task.ID + "/harness/"
-		switch r.URL.Path {
-		case prefix + "ontology-tools":
-			_ = json.NewEncoder(w).Encode([]nuwa.Tool{
-				nuwa.Extraction, nuwa.PublishedOntology,
-				{Name: preview, Description: "Preview the selected images", InputSchema: json.RawMessage(`{"type":"object","properties":{"version_id":{"type":"string"},"image_ids":{"type":"array","items":{"type":"string"}}},"required":["version_id","image_ids"]}`)},
-				{Name: remote, Description: "Inspect one eligible image", InputSchema: json.RawMessage(`{"type":"object","properties":{"image_id":{"type":"string"}},"required":["image_id"]}`)},
-			})
-			return
-		}
-		var req struct {
-			Claim     harness.Claim
-			Tool      string
-			Arguments map[string]json.RawMessage
-			Command   map[string]string
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil ||
-			req.Claim.Attempt != task.Attempt || req.Claim.DispatchedAt != task.DispatchedAt {
-			t.Error("tool call lost its claim")
-			w.WriteHeader(400)
-			return
-		}
-		switch r.URL.Path {
-		case prefix + "ontology":
-			if req.Command["action"] != "status" {
-				t.Error("wrong extraction command")
-			}
-			fmt.Fprint(w, `{"extraction":{"revision":7,"stage":"building"}}`)
-		case prefix + "ontology-read":
-			if req.Tool != readOntology || string(req.Arguments["file"]) != `"m3-rule-model.yaml"` {
-				t.Error("wrong bound ontology read")
-			}
-			fmt.Fprint(w, `{"version_id":"published-ontology","content":"Only eligible images","tools":{"PreviewSubset":"annotation_preview","InspectImage":"nuwa_mcp_inspect"}}`)
-		case prefix + "annotation":
-			var imageIDs []string
-			if req.Tool != preview || string(req.Arguments["version_id"]) != `"dataset-version"` ||
-				json.Unmarshal(req.Arguments["image_ids"], &imageIDs) != nil || !slices.Equal(imageIDs, []string{"IMG-01"}) {
-				t.Error("annotation preview lost its selected image or dataset version")
-			}
-			fmt.Fprint(w, `{"preview":{"id":"subset-preview","image_ids":["IMG-01"],"confirmed":false}}`)
-		case prefix + "ontology-mcp":
-			if req.Tool != remote || string(req.Arguments["image_id"]) != `"IMG-01"` {
-				t.Error("wrong remote business call")
-			}
-			fmt.Fprint(w, `{"isError":true,"content":[{"type":"text","text":"IMG-01 was reserved by another task"}]}`)
-		default:
-			w.WriteHeader(404)
-			return
-		}
-		calls.Add(1)
-	}))
-	defer api.Close()
-	client := NewClient(api.URL)
-	client.SetToken("mdt_fixture")
-	cwd := t.TempDir()
-	config, host, err := startTaskHarnessPlatform(context.Background(), task, client, api.URL, nil, cwd, harness.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer host.Close()
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Model    string
-			Messages json.RawMessage
-			Tools    []struct{ Function struct{ Name string } }
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "ontology-chat-model" {
-			t.Error("Harness did not use the configured chat model")
-			w.WriteHeader(400)
-			return
-		}
-		hasTool := func(name string) bool {
-			return slices.ContainsFunc(req.Tools, func(tool struct{ Function struct{ Name string } }) bool {
-				return tool.Function.Name == "mcp__multica__"+name
-			})
-		}
-		for _, name := range []string{extraction, readOntology, preview, remote} {
-			if !hasTool(name) {
-				t.Errorf("missing %s from Harness tool inventory", name)
-			}
-		}
-		var name, args, expected string
-		step := steps.Add(1)
-		switch step {
-		case 1:
-			name, args, expected = extraction, `{"action":"status"}`, "inspect IMG-01"
-		case 2:
-			name, args, expected = readOntology, `{"file":"m3-rule-model.yaml"}`, "building"
-		case 3:
-			name, args, expected = preview, `{"version_id":"dataset-version","image_ids":["IMG-01"]}`, "published-ontology"
-		case 4:
-			name, args, expected = remote, `{"image_id":"IMG-01"}`, "subset-preview"
-		case 5:
-			expected = "IMG-01 was reserved by another task"
-		default:
-			t.Error("unexpected model step")
-			w.WriteHeader(400)
-			return
-		}
-		if !strings.Contains(string(req.Messages), expected) || calls.Load() != step-1 {
-			t.Errorf("step %d did not observe %q after %d calls", step, expected, calls.Load())
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		delta := map[string]any{"role": "assistant"}
-		finish := "stop"
-		if name == "" {
-			delta["content"] = "IMG-01 is already reserved."
-		} else {
-			finish = "tool_calls"
-			delta["tool_calls"] = []any{map[string]any{
-				"index": 0, "id": fmt.Sprint("call_", step), "type": "function",
-				"function": map[string]any{"name": "mcp__multica__" + name, "arguments": args},
-			}}
-		}
-		for _, choice := range []map[string]any{
-			{"index": 0, "delta": delta},
-			{"index": 0, "delta": map[string]any{}, "finish_reason": finish},
-		} {
-			raw, _ := json.Marshal(map[string]any{"id": fmt.Sprint("model_", step), "choices": []any{choice}})
-			fmt.Fprintf(w, "data: %s\n\n", raw)
-		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer model.Close()
-	options := agent.HarnessOptions{
-		Distribution: distribution,
-		Profile: harness.Profile{
-			Home: t.TempDir(), Gateway: model.URL + "/v1", Model: "ontology-chat-model",
-			ContextTokens: 32768, MaxOutputTokens: 1024, MCP: config,
-		},
-		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "DSH_MULTICA_MODEL_TOKEN=fixture"},
-	}
-	session, err := agent.NewHarness(options).Execute(context.Background(), buildHarnessPrompt(task), agent.ExecOptions{Cwd: cwd, Timeout: 45 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range session.Messages {
-	}
-	result := <-session.Result
-	if result.Status != "completed" || result.Output != "IMG-01 is already reserved." || steps.Load() != 5 || calls.Load() != 4 {
-		t.Fatalf("unexpected chat result: %+v, steps=%d calls=%d", result, steps.Load(), calls.Load())
 	}
 }

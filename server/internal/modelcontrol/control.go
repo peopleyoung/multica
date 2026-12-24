@@ -106,7 +106,7 @@ func (c *Controller) Acquire(ctx context.Context, call llm.Call) (func(context.C
 			return nil, llm.ErrAdmissionUnavailable
 		}
 		key = "run:" + util.UUIDToString(task)
-	case "title", "quick_actions", "ontology_embedding":
+	case "title", "quick_actions":
 		if !session.Valid {
 			return nil, llm.ErrAdmissionUnavailable
 		}

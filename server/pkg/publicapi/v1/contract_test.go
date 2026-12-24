@@ -60,6 +60,16 @@ func TestOpenAPICoversCapabilityLedger(t *testing.T) {
 		if gotScope != operation.Policy.Scope {
 			t.Errorf("%s %s x-multica-scope = %q, want %q", operation.Method, operation.Path, gotScope, operation.Policy.Scope)
 		}
+		gotRunScopedScopes, _ := raw["x-multica-run-scopes"].(bool)
+		if gotRunScopedScopes != operation.Policy.RunScopedScopes {
+			t.Errorf("%s %s x-multica-run-scopes = %t, want %t", operation.Method, operation.Path, gotRunScopedScopes, operation.Policy.RunScopedScopes)
+		}
+		if strings.HasPrefix(operation.Path, "/dataset-runs/") {
+			credentials, _ := raw["x-multica-credential"].(string)
+			if len(operation.Policy.Credentials) != 1 || credentials != string(operation.Policy.Credentials[0]) {
+				t.Errorf("%s %s x-multica-credential = %q, want %v", operation.Method, operation.Path, credentials, operation.Policy.Credentials)
+			}
+		}
 	}
 	if _, exposed := doc.Paths["/hooks/{hook_key}"]; exposed {
 		t.Fatal("Plugin-only person hook leaked into the public contract")

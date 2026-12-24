@@ -4,24 +4,6 @@ import { AssetListSchema, AssetDetailSchema, AssetRecordSchema, AssetVersionSche
 import { assetQueryParams, assetVersionBody } from "../assets/types";
 import type { AssetFilters, AssetCreateInput, AssetVersionInput, AssetList, AssetDetail, AssetRecord, AssetVersion, Asset, AssetFile, AssetRelation, AssetPage } from "../assets/types";
 import { PasswordLoginResponseSchema } from "./schemas";
-import {
-  annotationDatasetsSchema,
-  annotationRegistrationSchema,
-  annotationResultSchema,
-  ontologyActionSchema,
-  ontologyAgentConfigSchema,
-  ontologyExtractionSchema,
-  publishedOntologiesSchema,
-  publishedOntologySchema,
-  type OntologyAgentConfig,
-  type OntologyAction,
-  type OntologyExtraction,
-  type PublishedOntologies,
-  type PublishedOntology,
-  type AnnotationDatasets,
-  type AnnotationRegistration,
-  type AnnotationResult,
-} from "./ontology-schema";
 import { WorkspaceModelSchema, ModelConnectionResultSchema } from "./schemas";
 import type { WorkspaceModel, WorkspaceModelInput, ModelConnectionInput, ModelConnectionResult } from "../types/workspace-model";
 import type { ZodType } from "zod";
@@ -30,6 +12,10 @@ import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue
 import type { CreatePreannotationInput, PreannotationProgress } from "../types/preannotation";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
 import { PreannotationProgressSchema } from "./schemas";
+import { AnnotationTaskSchema, AnnotationTaskItemSchema, AnnotationValidationReportSchema, AnnotationReviewItemsSchema, AnnotationTaskChangeRequestSchema, AnnotationReleaseCandidateSchema, AnnotationReleasePreparationSchema, type AnnotationTask, type AnnotationTaskItem, type AnnotationValidationReport, type AnnotationReviewItemsPage, type AnnotationTaskChangeRequest, type AnnotationReleaseCandidate, type AnnotationReleasePreparation, type CreateAnnotationTaskInput } from "./annotation-schemas";
+import { DataOperationSchema, type DataOperation, type CreateDataOperationInput } from "./data-operation-schemas";
+import { AssetWorkflowLinksSchema, type AssetWorkflowLinks } from "./asset-workflow-schemas";
+import { AgentToolInvocationAuditPageSchema, type AgentToolInvocationAuditPage } from "./agent-tool-audit-schemas";
 import type { InboxFilters } from "../inbox/filter-store";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { configStore } from "../config";
@@ -59,6 +45,9 @@ import type {
   IssueTableRowsRequest,
   IssueTableRowsResponse,
   Agent,
+  AgentCapabilityBinding,
+  AgentCapabilityCandidate,
+  AddAgentCapabilityRequest,
   MikaBootstrapResponse,
   CreateAgentRequest,
   AgentBuilderRuntimeSwitch,
@@ -194,7 +183,7 @@ import type {
   PluginPackageListResponse,
   PluginSurfaceLaunch,
   PluginInvocation,
-  PluginMCPTool,
+  PluginMCPToolList,
   PluginPreview,
   PluginTokenIssue,
   PluginPreviewRequest,
@@ -475,6 +464,7 @@ import {
   IssueViewPreferenceSchema,
   EMPTY_ISSUE_VIEW_PREFERENCE,
   EMPTY_PLUGIN_INSTALLATION,
+  EMPTY_AGENT_CAPABILITY_BINDING,
   EMPTY_WORKSPACE_MCP_SERVER,
   EMPTY_PLUGIN_INSTALLATION_LIST,
   EMPTY_PLUGIN_PREVIEW,
@@ -482,6 +472,9 @@ import {
   EMPTY_PLUGIN_PACKAGE_LIST,
   EMPTY_PLUGIN_SURFACE_LAUNCH,
   PluginHookResultSchema,
+  AgentCapabilityBindingListSchema,
+  AgentCapabilityBindingSchema,
+  AgentCapabilityCatalogSchema,
   PluginInstallationListResponseSchema,
   PluginPackageListResponseSchema,
   PluginPackageSchema,
@@ -3096,9 +3089,181 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets?${assetQueryParams(filters, cursor)}`);
     return parseWithFallback<AssetList>(raw, AssetListSchema, { items: [], nextCursor: "", appliedFilters: {} }, { endpoint: "GET assets" });
   }
+  async createAnnotationTask(wsId: string, input: CreateAnnotationTaskInput): Promise<AnnotationTask> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks`, {
+      method: "POST",
+      body: JSON.stringify({
+        asset_id: input.assetId,
+        asset_version_id: input.assetVersionId,
+        file_ids: input.fileIds,
+        label_schema: { labels: input.labels },
+        instructions: input.instructions,
+        assignee_id: input.assigneeId ?? "",
+        idempotency_key: input.idempotencyKey,
+      }),
+    });
+    const task = parseWithFallback<AnnotationTask | null>(raw, AnnotationTaskSchema, null, { endpoint: "POST annotation task" });
+    if (!task) throw new Error("Invalid annotation task response");
+    return task;
+  }
+  async getAnnotationTask(wsId: string, taskId: string): Promise<AnnotationTask> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}`);
+    const task = parseWithFallback<AnnotationTask | null>(raw, AnnotationTaskSchema, null, { endpoint: "GET annotation task" });
+    if (!task) throw new Error("Invalid annotation task response");
+    return task;
+  }
+  async cancelAnnotationTask(wsId: string, taskId: string, expectedRevision: number): Promise<AnnotationTask> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/cancel`, {
+      method: "POST", body: JSON.stringify({ expected_revision: expectedRevision }),
+    });
+    const task = parseWithFallback<AnnotationTask | null>(raw, AnnotationTaskSchema, null, { endpoint: "POST cancel annotation task" });
+    if (!task) throw new Error("Invalid annotation task response");
+    return task;
+  }
+  async validateAnnotationTask(wsId: string, taskId: string): Promise<AnnotationValidationReport> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/validate`, {
+      method: "POST", body: "{}",
+    });
+    const report = parseWithFallback<AnnotationValidationReport | null>(raw, AnnotationValidationReportSchema, null, { endpoint: "POST annotation task validation" });
+    if (!report) throw new Error("Invalid annotation validation report");
+    return report;
+  }
+  async getAnnotationTaskReleaseCandidate(wsId: string, taskId: string): Promise<AnnotationReleaseCandidate> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/release-candidate`);
+    const candidate = parseWithFallback<AnnotationReleaseCandidate | null>(raw, AnnotationReleaseCandidateSchema, null, { endpoint: "GET annotation release candidate" });
+    if (!candidate) throw new Error("Invalid annotation release candidate response");
+    return candidate;
+  }
+  async prepareAnnotationTaskRelease(wsId: string, taskId: string, expectedRevision: number): Promise<AnnotationReleasePreparation> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/prepare-release`, {
+      method: "POST", body: JSON.stringify({ expected_revision: expectedRevision }),
+    });
+    const preparation = parseWithFallback<AnnotationReleasePreparation | null>(raw, AnnotationReleasePreparationSchema, null, { endpoint: "POST prepare annotation release" });
+    if (!preparation) throw new Error("Invalid annotation release preparation response");
+    return preparation;
+  }
+  async reviewAnnotationTaskReleaseCandidate(wsId: string, candidateId: string, expectedRevision: number, reason: string): Promise<AnnotationReleaseCandidate> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/release-candidates/${encodeURIComponent(candidateId)}/review`, {
+      method: "POST", body: JSON.stringify({ expected_revision: expectedRevision, decision: "approved", reason }),
+    });
+    const candidate = parseWithFallback<AnnotationReleaseCandidate | null>(raw, AnnotationReleaseCandidateSchema, null, { endpoint: "POST review annotation release candidate" });
+    if (!candidate) throw new Error("Invalid annotation release candidate response");
+    return candidate;
+  }
+  async listAnnotationTaskReviewItems(wsId: string, taskId: string, beforeOrdinal?: number): Promise<AnnotationReviewItemsPage> {
+    const params = new URLSearchParams({ limit: "100" });
+    if (beforeOrdinal !== undefined) params.set("before_ordinal", String(beforeOrdinal));
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/review-items?${params}`);
+    const page = parseWithFallback<AnnotationReviewItemsPage | null>(raw, AnnotationReviewItemsSchema, null, { endpoint: "GET annotation task review items" });
+    if (!page) throw new Error("Invalid annotation review items response");
+    return page;
+  }
+  async requestAnnotationTaskChanges(wsId: string, taskId: string, input: {
+    expectedRevision: number;
+    reason: string;
+    items: Array<{ itemId: string; submissionRevision: number }>;
+  }): Promise<AnnotationTaskChangeRequest> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/request-changes`, {
+      method: "POST",
+      body: JSON.stringify({
+        expected_revision: input.expectedRevision,
+        reason: input.reason,
+        items: input.items.map(item => ({ item_id: item.itemId, submission_revision: item.submissionRevision })),
+      }),
+    });
+    const changeRequest = parseWithFallback<AnnotationTaskChangeRequest | null>(raw, AnnotationTaskChangeRequestSchema, null, { endpoint: "POST annotation task changes" });
+    if (!changeRequest) throw new Error("Invalid annotation task change request response");
+    return changeRequest;
+  }
+  async claimAnnotationTaskItem(wsId: string, taskId: string, expectedRevision: number): Promise<AnnotationTaskItem> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/claim`, {
+      method: "POST", body: JSON.stringify({ expected_revision: expectedRevision }),
+    });
+    const item = parseWithFallback<AnnotationTaskItem | null>(raw, AnnotationTaskItemSchema, null, { endpoint: "POST annotation task claim" });
+    if (!item) throw new Error("Invalid annotation task item response");
+    return item;
+  }
+  async getAnnotationTaskItem(wsId: string, taskId: string, itemId: string): Promise<AnnotationTaskItem> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}`);
+    const item = parseWithFallback<AnnotationTaskItem | null>(raw, AnnotationTaskItemSchema, null, { endpoint: "GET annotation task item" });
+    if (!item) throw new Error("Invalid annotation task item response");
+    return item;
+  }
+  async downloadAnnotationTaskImage(wsId: string, item: AnnotationTaskItem): Promise<Blob> {
+    if (!/^image\/(png|jpeg|webp)$/.test(item.contentType)) throw new Error("Unsupported annotation image type");
+    const response = await this.fetchRaw(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(item.taskId)}/items/${encodeURIComponent(item.id)}/content`);
+    const declaredSize = Number(response.headers.get("Content-Length"));
+    if (Number.isFinite(declaredSize) && declaredSize > 20 * 1024 * 1024) throw new Error("Annotation image exceeds the 20 MiB limit");
+    const blob = await response.blob();
+    if (blob.size === 0 || blob.size > 20 * 1024 * 1024 || !globalThis.crypto?.subtle) throw new Error("Invalid annotation image");
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+    if (sha256 !== item.contentSha256) throw new Error("Annotation image changed after task creation");
+    return new Blob([blob], { type: item.contentType });
+  }
+  async saveAnnotationTaskDraft(wsId: string, taskId: string, itemId: string, expectedRevision: number, annotations: AnnotationTaskItem["draft"]): Promise<AnnotationTaskItem> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}/draft`, {
+      method: "PUT", body: JSON.stringify({ expected_revision: expectedRevision, annotations }),
+    });
+    const item = parseWithFallback<AnnotationTaskItem | null>(raw, AnnotationTaskItemSchema, null, { endpoint: "PUT annotation task draft" });
+    if (!item) throw new Error("Invalid annotation task item response");
+    return item;
+  }
+  async submitAnnotationTaskItem(wsId: string, taskId: string, itemId: string, expectedRevision: number): Promise<AnnotationTaskItem> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/annotation-tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}/submit`, {
+      method: "POST", body: JSON.stringify({ expected_revision: expectedRevision }),
+    });
+    const item = parseWithFallback<AnnotationTaskItem | null>(raw, AnnotationTaskItemSchema, null, { endpoint: "POST annotation task submit" });
+    if (!item) throw new Error("Invalid annotation task item response");
+    return item;
+  }
+  async createDataOperation(wsId: string, input: CreateDataOperationInput): Promise<DataOperation> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/data-operations`, {
+      method: "POST",
+      body: JSON.stringify({
+        asset_id: input.assetId,
+        asset_version_id: input.assetVersionId,
+        file_ids: input.fileIds ?? [],
+        operation: input.operation,
+        options: input.options ?? {},
+        idempotency_key: input.idempotencyKey,
+      }),
+    });
+    const operation = parseWithFallback<DataOperation | null>(raw, DataOperationSchema, null, { endpoint: "POST data operation" });
+    if (!operation) throw new Error("Invalid data operation response");
+    return operation;
+  }
+  async getDataOperation(wsId: string, operationId: string): Promise<DataOperation> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/data-operations/${encodeURIComponent(operationId)}`);
+    const operation = parseWithFallback<DataOperation | null>(raw, DataOperationSchema, null, { endpoint: "GET data operation" });
+    if (!operation) throw new Error("Invalid data operation response");
+    return operation;
+  }
+  async pauseDataOperation(wsId: string, operationId: string, expectedRevision: number): Promise<DataOperation> {
+    return this.controlDataOperation(wsId, operationId, "pause", expectedRevision);
+  }
+  async resumeDataOperation(wsId: string, operationId: string, expectedRevision: number): Promise<DataOperation> {
+    return this.controlDataOperation(wsId, operationId, "resume", expectedRevision);
+  }
+  async cancelDataOperation(wsId: string, operationId: string, expectedRevision: number): Promise<DataOperation> {
+    return this.controlDataOperation(wsId, operationId, "cancel", expectedRevision);
+  }
+  private async controlDataOperation(wsId: string, operationId: string, action: "pause" | "resume" | "cancel", expectedRevision: number): Promise<DataOperation> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/data-operations/${encodeURIComponent(operationId)}/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ expected_revision: expectedRevision }),
+    });
+    const operation = parseWithFallback<DataOperation | null>(raw, DataOperationSchema, null, { endpoint: `POST data operation ${action}` });
+    if (!operation) throw new Error("Invalid data operation response");
+    return operation;
+  }
   async getAsset(wsId: string, id: string, versionId = ""): Promise<AssetDetail | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(id)}${versionId ? `/versions/${encodeURIComponent(versionId)}` : ""}`);
     return parseWithFallback<AssetDetail | null>(raw, AssetDetailSchema, null, { endpoint: "GET asset" });
+  }
+  async getAssetWorkflowLinks(wsId: string, assetId: string, versionId: string): Promise<AssetWorkflowLinks> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/workflow-links`);
+    return parseWithFallback(raw, AssetWorkflowLinksSchema, { releaseCandidate: null, dataOperations: [] }, { endpoint: "GET asset workflow links" });
   }
   async createAsset(wsId: string, input: AssetCreateInput): Promise<AssetRecord | null> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${encodeURIComponent(wsId)}/assets`, { method: "POST", body: JSON.stringify({
@@ -3255,70 +3420,8 @@ export class ApiClient {
     return out;
   }
 
-  async getAgentOntology(agentId: string) {
-    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint);
-    return parseWithFallback<OntologyAgentConfig | null>(raw, ontologyAgentConfigSchema.nullable(), null, { endpoint });
-  }
-
-  async saveAgentOntology(agentId: string, config: OntologyAgentConfig) {
-    const endpoint = `/api/agents/${encodeURIComponent(agentId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "PUT", body: JSON.stringify(config) });
-    const saved = parseWithFallback<OntologyAgentConfig | null>(raw, ontologyAgentConfigSchema.nullable(), null, { endpoint });
-    if (!saved) throw new Error("Invalid ontology configuration response");
-    return saved;
-  }
-
-  async listPublishedOntologies(workspaceId: string, projectId: string) {
-    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/ontologies`;
-    const raw = await this.fetch<unknown>(`${endpoint}?project_id=${encodeURIComponent(projectId)}`);
-    return parseWithFallback<PublishedOntologies>(raw, publishedOntologiesSchema, [], { endpoint });
-  }
-
-  async getPublishedOntology(workspaceId: string, versionId: string) {
-    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/ontologies/${encodeURIComponent(versionId)}`;
-    const raw = await this.fetch<unknown>(endpoint);
-    return parseWithFallback<PublishedOntology | null>(raw, publishedOntologySchema.nullable(), null, { endpoint });
-  }
-
-  async getChatOntology(sessionId: string) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint);
-    return parseWithFallback<OntologyExtraction | null>(raw, ontologyExtractionSchema.nullable(), null, { endpoint });
-  }
-
-  async updateChatOntology(sessionId: string, command: { action: string; revision: number; arguments?: Record<string, unknown> }) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/ontology`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(command) });
-    const result = parseWithFallback<OntologyAction | null>(raw, ontologyActionSchema.nullable(), null, { endpoint });
-    if (!result) throw new Error("Invalid ontology action response");
-    return result;
-  }
-
-  async listChatAnnotationDatasets(sessionId: string) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/annotation`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify({ action: "list", version_id: "" }) });
-    return parseWithFallback<AnnotationDatasets>(raw, annotationDatasetsSchema, [], { endpoint });
-  }
-
-  async chatAnnotation(sessionId: string, command: { action: string; version_id: string } & Record<string, unknown>) {
-    const endpoint = `/api/chat/sessions/${encodeURIComponent(sessionId)}/annotation`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(command) });
-    const result = parseWithFallback<AnnotationResult | null>(raw, annotationResultSchema.nullable(), null, { endpoint });
-    if (!result) throw new Error("Invalid annotation response");
-    return result;
-  }
-
-  async registerAnnotationDataset(workspaceId: string, assetId: string, versionId: string, input: Record<string, unknown>) {
-    const endpoint = `/api/workspaces/${encodeURIComponent(workspaceId)}/assets/${encodeURIComponent(assetId)}/versions/${encodeURIComponent(versionId)}/annotation`;
-    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
-    const result = parseWithFallback<AnnotationRegistration | null>(raw, annotationRegistrationSchema.nullable(), null, { endpoint });
-    if (!result) throw new Error("Invalid annotation dataset response");
-    return result;
-  }
-
   async listWorkspaceModels(workspaceId: string): Promise<WorkspaceModel[]> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/models?include_embeddings=true`);
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/models`);
     return parseWithFallback<WorkspaceModel[]>(raw, WorkspaceModelSchema.array(), [], { endpoint: "GET /api/workspaces/:id/models" });
   }
 
@@ -3435,6 +3538,69 @@ export class ApiClient {
     return parseWithFallback(raw, WorkspaceMcpServerListSchema, [] as WorkspaceMcpServer[], {
       endpoint: "DELETE /api/agents/{id}/mcp-servers/{serverId}",
     });
+  }
+
+  async listWorkspaceCapabilityCatalog(workspaceId: string): Promise<AgentCapabilityCandidate[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/capability-catalog`,
+    );
+    return parseWithFallback<AgentCapabilityCandidate[]>(raw, AgentCapabilityCatalogSchema, [], {
+      endpoint: "GET /api/workspaces/{id}/capability-catalog",
+    });
+  }
+
+  async listAgentCapabilities(agentId: string): Promise<AgentCapabilityBinding[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/agents/${encodeURIComponent(agentId)}/capabilities`,
+    );
+    return parseWithFallback<AgentCapabilityBinding[]>(raw, AgentCapabilityBindingListSchema, [], {
+      endpoint: "GET /api/agents/{id}/capabilities",
+    });
+  }
+
+  async listAgentToolInvocationAudit(agentId: string, cursor = ""): Promise<AgentToolInvocationAuditPage> {
+    const params = new URLSearchParams({ limit: "50" });
+    if (cursor) params.set("cursor", cursor);
+    const raw = await this.fetch<unknown>(`/api/agents/${encodeURIComponent(agentId)}/tool-invocations?${params}`);
+    return parseWithFallback(raw, AgentToolInvocationAuditPageSchema, { items: [], nextCursor: "" }, {
+      endpoint: "GET agent tool invocation audit",
+    });
+  }
+
+  async addAgentCapability(
+    agentId: string,
+    request: AddAgentCapabilityRequest,
+  ): Promise<AgentCapabilityBinding> {
+    const raw = await this.fetch<unknown>(
+      `/api/agents/${encodeURIComponent(agentId)}/capabilities`,
+      { method: "PUT", body: JSON.stringify(request) },
+    );
+    return parseWithFallback(raw, AgentCapabilityBindingSchema, EMPTY_AGENT_CAPABILITY_BINDING, {
+      endpoint: "PUT /api/agents/{id}/capabilities",
+    });
+  }
+
+  async setAgentCapabilityEnabled(
+    agentId: string,
+    bindingId: string,
+    enabled: boolean,
+    expectedRevision: number,
+  ): Promise<void> {
+    await this.fetch<unknown>(
+      `/api/agents/${encodeURIComponent(agentId)}/capabilities/${encodeURIComponent(bindingId)}/enabled`,
+      { method: "PUT", body: JSON.stringify({ enabled, expected_revision: expectedRevision }) },
+    );
+  }
+
+  async deleteAgentCapability(
+    agentId: string,
+    bindingId: string,
+    expectedRevision: number,
+  ): Promise<void> {
+    await this.fetch<unknown>(
+      `/api/agents/${encodeURIComponent(agentId)}/capabilities/${encodeURIComponent(bindingId)}`,
+      { method: "DELETE", body: JSON.stringify({ expected_revision: expectedRevision }) },
+    );
   }
 
   /** Everything published into this workspace, with its versions. */
@@ -3625,13 +3791,15 @@ export class ApiClient {
    * single endpoint in a manifest an administrator already read, while an MCP
    * server decides its own tool list at runtime and can change it later.
    */
-  async listPluginMCPTools(workspaceId: string, installationId: string, hookKey: string): Promise<PluginMCPTool[]> {
+  async listPluginMCPTools(workspaceId: string, installationId: string, hookKey: string): Promise<PluginMCPToolList> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/plugins/${installationId}/mcp/${encodeURIComponent(hookKey)}/tools`,
     );
-    return parseWithFallback(raw, PluginMCPToolListSchema, { tools: [] }, {
+    return parseWithFallback(raw, PluginMCPToolListSchema, {
+      tools: [], installation_version: "", manifest_digest: "", authorization_generation: 0,
+    }, {
       endpoint: "GET /api/workspaces/{id}/plugins/{installationId}/mcp/{hookKey}/tools",
-    }).tools;
+    });
   }
 
   /**
@@ -3646,10 +3814,22 @@ export class ApiClient {
     installationId: string,
     hookKey: string,
     tools: string[],
+    schemaDigests: Record<string, string>,
+    managedAssetsDigests: Record<string, string>,
+    expectedInstallationVersion: string,
+    expectedManifestDigest: string,
+    expectedAuthorizationGeneration: number,
   ): Promise<PluginInstallation> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/plugins/${installationId}/mcp/${encodeURIComponent(hookKey)}/tools`,
-      { method: "PUT", body: JSON.stringify({ tools }) },
+      { method: "PUT", body: JSON.stringify({
+        tools,
+        schema_digests: schemaDigests,
+        managed_assets_digests: managedAssetsDigests,
+        expected_installation_version: expectedInstallationVersion,
+        expected_manifest_digest: expectedManifestDigest,
+        expected_authorization_generation: expectedAuthorizationGeneration,
+      }) },
     );
     return parseWithFallback(raw, PluginInstallationSchema, EMPTY_PLUGIN_INSTALLATION, {
       endpoint: "PUT /api/workspaces/{id}/plugins/{installationId}/mcp/{hookKey}/tools",

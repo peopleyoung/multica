@@ -1,14 +1,11 @@
 {
-  "annotation": {
-    "register": "登记标注数据集",
-    "manifest_help": "上传 JSON 清单，填写标注规范和此资产版本中的图片相对路径。",
-    "manifest": "标注清单",
-    "example": "清单示例",
-    "registered": "已登记标注数据集。",
-    "invalid": "请选择有效的标注清单。",
-    "missing_image": "此资产版本未登记图片 {{path}}。"
-  },
   "title": "资产管理",
+  "workflow": "标注与处理",
+  "release_candidate": "标注候选版本",
+  "open_annotation_task": "打开标注任务",
+  "data_operation": "数据处理任务",
+  "workflow_source_version": "来源版本",
+  "output_version": "输出版本",
   "create": "登记资产",
   "name": "名称",
   "kind": "类型",

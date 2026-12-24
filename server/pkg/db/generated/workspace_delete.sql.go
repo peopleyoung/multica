@@ -550,6 +550,18 @@ deleted_hook_schedules AS (
     DELETE FROM plugin_hook_schedule
     WHERE installation_id IN (SELECT id FROM installations)
 ),
+deleted_capability_bindings AS (
+    DELETE FROM agent_capability_binding
+    WHERE workspace_id = $1
+),
+deleted_capability_execution_snapshots AS (
+    DELETE FROM agent_capability_execution_snapshot
+    WHERE workspace_id = $1
+),
+deleted_tool_invocation_audit AS (
+    DELETE FROM agent_tool_invocation_audit
+    WHERE workspace_id = $1
+),
 deleted_invocations AS (
     DELETE FROM plugin_invocation
     WHERE workspace_id = $1

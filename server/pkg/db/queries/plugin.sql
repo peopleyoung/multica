@@ -106,6 +106,8 @@ SET package_version_id = $2,
     manifest = $4,
     granted_scopes = $5,
     config = $6,
+    authorization_generation = authorization_generation + CASE
+        WHEN version = $3 AND manifest = $4::jsonb AND granted_scopes = $5::jsonb THEN 0 ELSE 1 END,
     updated_at = now()
 WHERE id = $1
 RETURNING *;
@@ -120,6 +122,8 @@ RETURNING *;
 -- name: SetPluginInstallationEnabled :one
 UPDATE plugin_installation
 SET enabled = $2,
+    authorization_generation = authorization_generation + CASE
+        WHEN enabled AND NOT $2 THEN 1 ELSE 0 END,
     updated_at = now()
 WHERE id = $1
 RETURNING *;
@@ -341,6 +345,103 @@ WHERE plugin_installation_id = $1 AND name <> ALL(@keep_names::text[]);
 
 -- name: SetPluginMCPApprovals :one
 UPDATE plugin_installation
-SET mcp_approvals = $2, updated_at = now()
+SET mcp_approvals = $2,
+    authorization_generation = authorization_generation + CASE
+        WHEN mcp_approvals = $2::jsonb THEN 0 ELSE 1 END,
+    updated_at = now()
 WHERE id = $1
+  AND version = $3
+  AND manifest = sqlc.arg(manifest)::jsonb
+  AND authorization_generation = sqlc.arg(authorization_generation)
 RETURNING *;
+
+-- name: ListAgentCapabilityBindings :many
+SELECT * FROM agent_capability_binding
+WHERE workspace_id = $1 AND agent_id = $2 AND removed_at IS NULL
+ORDER BY provider, provider_id, capability_key;
+
+-- name: ListEnabledAgentCapabilityBindings :many
+SELECT * FROM agent_capability_binding
+WHERE workspace_id = $1 AND agent_id = $2 AND enabled = TRUE AND removed_at IS NULL
+ORDER BY provider, provider_id, capability_key;
+
+-- name: UpsertAgentCapabilityBinding :one
+INSERT INTO agent_capability_binding (
+    workspace_id, agent_id, provider, provider_id, provider_version, provider_digest, capability_key,
+    tool_allowlist, schema_digests, enabled, bound_by
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (workspace_id, agent_id, provider, provider_id, capability_key)
+DO UPDATE SET
+    provider_version = EXCLUDED.provider_version,
+    provider_digest = EXCLUDED.provider_digest,
+    tool_allowlist = EXCLUDED.tool_allowlist,
+    schema_digests = EXCLUDED.schema_digests,
+    enabled = EXCLUDED.enabled,
+    revocation_generation = agent_capability_binding.revocation_generation + CASE
+        WHEN agent_capability_binding.enabled AND NOT EXCLUDED.enabled THEN 1 ELSE 0 END,
+    removed_at = NULL,
+    bound_by = EXCLUDED.bound_by,
+    revision = agent_capability_binding.revision + 1,
+    updated_at = now()
+WHERE (agent_capability_binding.revision = $12
+   OR (agent_capability_binding.removed_at IS NOT NULL AND $12 = 0))
+RETURNING *;
+
+-- name: SetAgentCapabilityBindingEnabled :execrows
+UPDATE agent_capability_binding
+SET enabled = $4,
+    revocation_generation = revocation_generation + CASE WHEN enabled AND NOT $4 THEN 1 ELSE 0 END,
+    revision = revision + 1,
+    updated_at = now()
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3 AND revision = $5 AND removed_at IS NULL;
+
+-- name: DeleteAgentCapabilityBinding :execrows
+UPDATE agent_capability_binding
+SET enabled = FALSE, removed_at = now(), revocation_generation = revocation_generation + 1,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3 AND revision = $4 AND removed_at IS NULL;
+
+-- name: AgentHasEnabledPluginHookBinding :one
+SELECT EXISTS (
+    SELECT 1 FROM agent_capability_binding
+    WHERE workspace_id = $1 AND agent_id = $2 AND provider = 'plugin_hook'
+      AND provider_id = $3 AND capability_key = $4 AND enabled = TRUE AND removed_at IS NULL
+) AS allowed;
+
+-- name: DeleteAgentCapabilityBindingsByWorkspace :exec
+DELETE FROM agent_capability_binding WHERE workspace_id = $1;
+
+-- name: DeleteAgentCapabilityBindingsByProvider :exec
+UPDATE agent_capability_binding
+SET enabled = FALSE, removed_at = now(), revocation_generation = revocation_generation + 1,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND provider = $2 AND provider_id = $3 AND removed_at IS NULL;
+
+-- name: DeleteAgentCapabilityBindingsByPluginInstallation :exec
+UPDATE agent_capability_binding
+SET enabled = FALSE, removed_at = now(), revocation_generation = revocation_generation + 1,
+    revision = revision + 1, updated_at = now()
+WHERE workspace_id = $1 AND provider IN ('plugin_hook', 'plugin_mcp')
+  AND (provider_id = $2 OR provider_id LIKE $2 || ':%') AND removed_at IS NULL;
+
+-- name: NormalizeAgentCapabilityExecutionPayload :one
+SELECT sqlc.arg(entries)::jsonb;
+
+-- name: CreateAgentCapabilityExecutionSnapshot :one
+INSERT INTO agent_capability_execution_snapshot (
+    id, workspace_id, agent_id, runtime_id, task_id, revision, digest, entries
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (task_id) DO NOTHING
+RETURNING *;
+
+-- name: GetAgentCapabilityExecutionSnapshot :one
+SELECT * FROM agent_capability_execution_snapshot WHERE task_id = $1;
+
+-- name: GetAgentCapabilityBinding :one
+SELECT * FROM agent_capability_binding
+WHERE workspace_id = $1 AND agent_id = $2 AND id = $3;
+
+-- name: GetPluginInstallationAuthorizationState :one
+SELECT enabled, granted_scopes, authorization_generation
+FROM plugin_installation
+WHERE workspace_id = $1 AND id = $2;

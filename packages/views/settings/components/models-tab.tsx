@@ -56,7 +56,6 @@ const newModel: WorkspaceModelInput = {
   name: "",
   base_url: "",
   model: "",
-  purpose: "chat",
   is_default: false,
   enabled: true,
   capabilities: {
@@ -97,7 +96,6 @@ export function ModelsTab() {
             name: model.name,
             base_url: model.base_url,
             model: model.model,
-            purpose: model.purpose === "embedding" ? "embedding" : "chat",
             is_default: model.is_default,
             enabled: model.enabled,
             capabilities: { ...model.capabilities },
@@ -105,7 +103,7 @@ export function ModelsTab() {
         : {
             ...newModel,
             capabilities: { ...newModel.capabilities },
-            is_default: models.data?.every((model) => model.purpose !== "chat") ?? false,
+            is_default: models.data?.length === 0,
           },
     );
     setAPIKey("");
@@ -133,12 +131,6 @@ export function ModelsTab() {
     }
   }
 
-  const purposes = [
-    { value: "chat", label: t(($) => $.models.purpose_chat) },
-    { value: "embedding", label: t(($) => $.models.purpose_embedding) },
-  ] as const;
-  const embedding = draft.purpose === "embedding";
-
   const editor = (
     <DialogContent className="max-h-[85vh] overflow-y-auto">
       <form onSubmit={submit} className="space-y-4">
@@ -147,26 +139,6 @@ export function ModelsTab() {
             {editing ? t(($) => $.models.edit) : t(($) => $.models.add)}
           </DialogTitle>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor="model-purpose">{t(($) => $.models.purpose)}</Label>
-          <Select
-            items={purposes}
-            value={draft.purpose ?? "chat"}
-            disabled={editing !== null}
-            onValueChange={(purpose) => {
-              if (purpose !== "chat" && purpose !== "embedding") return;
-              const first = models.data?.every((model) => model.purpose !== purpose) ?? false;
-              setDraft({ ...draft, purpose, is_default: first, enabled: true });
-            }}
-          >
-            <SelectTrigger id="model-purpose" className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {purposes.map(({ value, label }) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
         <div className="space-y-1.5">
           <Label htmlFor="model-name">{t(($) => $.models.name)}</Label>
           <Input
@@ -198,7 +170,7 @@ export function ModelsTab() {
             onChange={(e) => setDraft({ ...draft, model: e.target.value })}
           />
         </div>
-        {!embedding && <div className="space-y-1.5">
+        <div className="space-y-1.5">
           <Label htmlFor="model-api">{t(($) => $.models.api)}</Label>
           <Select
             items={modelAPIs}
@@ -217,7 +189,7 @@ export function ModelsTab() {
             </SelectContent>
           </Select>
           <p className="text-caption text-muted-foreground">{t(($) => $.models.api_help)}</p>
-        </div>}
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="model-api-key">{t(($) => $.models.api_key)}</Label>
           <Input
@@ -244,7 +216,7 @@ export function ModelsTab() {
             {t(($) => $.models.clear_key)}
           </label>
         )}
-        {!embedding && <fieldset className="space-y-3">
+        <fieldset className="space-y-3">
           <legend className="mb-2 text-label font-medium">
             {t(($) => $.models.capabilities)}
           </legend>
@@ -337,7 +309,7 @@ export function ModelsTab() {
             />
             {t(($) => $.models.json)}
           </label>
-        </fieldset>}
+        </fieldset>
         <label className="flex items-center gap-2 text-body">
           <input
             type="checkbox"
@@ -462,11 +434,10 @@ export function ModelsTab() {
                       )}
                     </p>
                     <p className="break-all text-caption text-muted-foreground">
-                      {purposes.find(({ value }) => value === model.purpose)?.label ?? t(($) => $.models.purpose_unknown)}
-                      {" · "}{model.model}
+                      {model.model}
                     </p>
                   </div>
-                  {canManage && model.purpose !== "unknown" && (
+                  {canManage && (
                     <div className="w-full min-w-0 sm:w-96 sm:shrink-0">
                       <ModelConnectionTest wsId={wsId} modelId={model.id} config={model} name={model.name} actions={<>
                       <DialogTrigger

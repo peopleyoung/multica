@@ -171,17 +171,22 @@ func (d *Daemon) harnessBackend(ctx context.Context, task Task, workDir string, 
 	return agent.NewHarness(agent.HarnessOptions{Distribution: distribution, Profile: profile, Env: launchEnv, InputBlocks: blocks}), platform.Close, nil
 }
 
-type harnessAttachmentData struct {
-	Filename    string `json:"filename"`
-	ContentType string `json:"content_type"`
-	Data        []byte `json:"data"`
+func attachmentRequest(task Task, id, mode string) harness.AttachmentRequest {
+	return harness.AttachmentRequest{Claim: harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}, ID: id, Mode: mode}
 }
 
-func (c *Client) harnessAttachment(ctx context.Context, task Task, id string) (harnessAttachmentData, error) {
-	var attachment harnessAttachmentData
-	err := c.postJSON(ctx, "/api/daemon/tasks/"+task.ID+"/harness/attachment", map[string]any{"claim": harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}, "id": id}, &attachment)
+func (c *Client) harnessAttachment(ctx context.Context, task Task, id string) (harness.Attachment, error) {
+	var attachment harness.Attachment
+	err := c.postJSON(ctx, "/api/daemon/tasks/"+task.ID+"/harness/attachment", attachmentRequest(task, id, harness.AttachmentInput), &attachment)
+	if err != nil {
+		return harness.Attachment{}, err
+	}
+	if attachment.ID != id || attachment.Filename == "" || (attachment.DownloadOnly && (len(attachment.Data) > 0 || strings.HasPrefix(attachment.ContentType, "image/"))) {
+		err = errors.New("invalid run attachment response")
+	}
 	return attachment, err
 }
+
 func (d *Daemon) nativeLimits() harness.Limits {
 	return harness.Limits{WriteFiles: d.cfg.NativeAllowWrite, Shell: d.cfg.NativeAllowShell}
 }

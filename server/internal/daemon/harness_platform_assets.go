@@ -32,12 +32,13 @@ func harnessAssetTools() []map[string]any {
 		tool("multica_search_assets", "Search this workspace's shared dataset/model catalog. Default: published and not archived. Filters apply to the same matched version. publication: published, draft, all, archived; kind: dataset, model; verification: pending, verified, failed; review: unknown, pending, approved, rejected; sort: updated_desc, name_asc. Returns independent statuses, applied filters, matched versions, page links and next_cursor. Publication never proves verification, human review or training readiness. files_managed is true only when all declared files of the returned version have managed byte receipts; it does not imply human review or trainability. These tools never fetch source bytes.", []string{"search", "kind", "publication", "format", "framework", "task_type", "verification", "review", "project_id", "tag", "sort", "cursor"}, []string{}),
 		tool("multica_get_asset", "Read an asset declaration and its independent publication, verification, review and location states. Supply version_id from search to read the exact match. No source files are fetched; registered metadata is not verified evidence.", []string{"asset_id", "version_id"}, []string{"asset_id"}),
 		tool("multica_list_asset_versions", "List bounded version declarations for an asset in this workspace, with page links and next_cursor. Published declarations are immutable; publication is independent of verification.", []string{"asset_id", "cursor"}, []string{"asset_id"}),
+		tool("multica_list_asset_files", "List file IDs, paths, content types and verification states for a specific asset version. Follow next_cursor to see more files. Use file IDs to select inputs for data operations or annotation. No file bytes are fetched.", []string{"asset_id", "version_id", "cursor"}, []string{"asset_id", "version_id"}),
 		tool("multica_get_asset_lineage", "List bounded, direct declared source-version relationships. These are provenance declarations, not proof of an executed training run. Returns page links and next_cursor.", []string{"asset_id", "cursor"}, []string{"asset_id"}),
 	}
 }
 func isHarnessAssetTool(name string) bool {
 	switch name {
-	case "multica_search_assets", "multica_get_asset", "multica_list_asset_versions", "multica_get_asset_lineage":
+	case "multica_search_assets", "multica_get_asset", "multica_list_asset_versions", "multica_list_asset_files", "multica_get_asset_lineage":
 		return true
 	}
 	return false
@@ -89,12 +90,15 @@ func harnessAssetRequest(ctx context.Context, run *Client, base string, task Tas
 		path += "/" + url.PathEscape(values["asset_id"])
 	}
 	switch name {
-	case "multica_get_asset":
-		if values["version_id"] != "" {
+	case "multica_get_asset", "multica_list_asset_files":
+		if name == "multica_list_asset_files" || values["version_id"] != "" {
 			if _, err := util.ParseUUID(values["version_id"]); err != nil {
 				return nil, errors.New("version_id must be a UUID")
 			}
 			path += "/versions/" + url.PathEscape(values["version_id"])
+		}
+		if name == "multica_list_asset_files" {
+			path += "/files"
 		}
 	case "multica_list_asset_versions":
 		path += "/versions"
@@ -147,6 +151,11 @@ func harnessAssetRequest(ctx context.Context, run *Client, base string, task Tas
 			p += "?version=" + url.QueryEscape(versionID)
 		}
 		return p
+	}
+	if name == "multica_list_asset_files" {
+		output["page_url"] = pageURL(values["asset_id"], values["version_id"])
+		output["source_files_fetched"] = false
+		return json.Marshal(output)
 	}
 	str := func(m map[string]any, key string) string { v, _ := m[key].(string); return v }
 	annotate := func(item map[string]any) {

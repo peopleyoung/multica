@@ -280,6 +280,7 @@
     "custom_args": "Custom Args",
     "mcp_config": "MCP",
     "composio_mcp": "MCP Apps",
+    "extensions": "Extensions",
     "integrations": "Integrations",
     "runtime_config": "Runtime configuration",
     "discard_dialog_title": "Discard unsaved changes?",
@@ -706,6 +707,43 @@
     "integrations": {
       "members_note": "Only workspace owners and admins can manage this connection. You can view connected bots in Settings → Integrations."
     },
+    "extensions": {
+      "intro": "Changes to the tool list apply on the next run. Disabling or removing a capability revokes access immediately, including when you deselect its last tool.",
+      "loading": "Loading capabilities…",
+      "load_failed": "Couldn't load capabilities.",
+      "empty": "No approved capabilities available.",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "enabled_aria": "Enable {{name}}",
+      "tool_toggle_aria": "Enable tool {{tool}}",
+      "add": "Add selected tools",
+      "reauthorize": "Review and reauthorize",
+      "remove": "Remove capability",
+      "stale": "The Plugin version or tool schema changed. Review the selected tools and reauthorize this capability.",
+      "unavailable": "This capability is no longer available. Remove it or add the updated version from the catalog.",
+      "save_failed_toast": "Failed to save capability",
+      "remove_failed_toast": "Failed to remove capability",
+      "required_tools_missing": "Selected tools require {{tools}}. Enable the required tools before saving.",
+      "managed_asset_contract": "{{mode}} run · {{result}} result",
+      "sync": "Synchronous",
+      "async": "Asynchronous",
+      "report": "Report",
+      "dataset": "Dataset",
+      "required_scopes": "Required scopes: {{scopes}}",
+      "required_tools": "Requires tools: {{tools}}",
+      "audit": {
+        "title": "Recent tool calls",
+        "loading": "Loading tool calls…",
+        "load_failed": "Couldn't load tool call history.",
+        "empty": "No tool calls recorded.",
+        "load_more": "Load more",
+        "duration": "{{duration}} ms",
+        "error_code": "Error: {{code}}",
+        "input_digest": "Input digest",
+        "result_digest": "Result digest",
+        "outcome": { "succeeded": "Succeeded", "failed": "Failed", "denied": "Denied", "interrupted": "Interrupted" }
+      }
+    },
     "activity": {
       "status": {
         "queued": "Queued",
@@ -947,6 +985,7 @@
       "api_invalid_request": "Rejected by the model API",
       "skill_bundle_unavailable": "Couldn't download the agent's skills",
       "runtime_cli_timeout": "Local runtime CLI timed out",
+      "attachment_unavailable": "Could not read the attachment",
       "environment_prepare_failed": "Couldn't prepare the execution environment",
       "runtime_access_denied": "This agent can't run on its private runtime, so it couldn't reply. Make the runtime public, or rebind/copy the agent to a runtime its owner can use.",
       "invalid_task_identity": "Run identity mismatch",
@@ -1003,29 +1042,5 @@
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "clear_selection": "Clear selection"
-  },
-  "ontology": {
-    "remote_mcp": "HTTP MCP tool",
-    "mcp_server": "MCP server",
-    "choose_mcp_server": "Select server",
-    "mcp_unavailable": "Server unavailable",
-    "mcp_tool": "Tool name",
-    "title": "Business ontology",
-    "enable_extraction": "Enable Nuwa extraction in chat",
-    "project": "Project",
-    "choose_project": "Select a project",
-    "version": "Published ontology",
-    "unbound": "Unbound",
-    "missing_tool": "Tool needed",
-    "save": "Save",
-    "load_failed": "Cannot load the ontology.",
-    "tools": {
-      "annotation_datasets": "List datasets",
-      "annotation_preview": "Preview images",
-      "annotation_create": "Create subset",
-      "annotation_submit": "Submit for review",
-      "annotation_task": "Read subset task",
-      "annotation_writeback": "Write approved results"
-    }
   }
 }

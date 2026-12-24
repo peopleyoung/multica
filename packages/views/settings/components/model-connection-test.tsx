@@ -34,7 +34,6 @@ export function ModelConnectionTest({
       base_url: config.base_url,
       model: config.model,
       capabilities: config.capabilities,
-      ...(config.purpose && config.purpose !== "unknown" ? { purpose: config.purpose } : {}),
       ...(apiKey !== undefined ? { api_key: apiKey } : {}),
     }),
     [config, apiKey],
@@ -52,7 +51,6 @@ export function ModelConnectionTest({
   const pending = current && test.isPending;
   const result = current ? test.data : undefined;
   const failed = current && (test.isError || (test.isSuccess && !test.data));
-  const embedding = config.purpose === "embedding";
 
   function failureMessage(code: string) {
     switch (code) {
@@ -79,8 +77,6 @@ export function ModelConnectionTest({
         return t(($) => $.models.connection.images_failed);
       case "model_request_too_large":
         return t(($) => $.models.connection.request_too_large);
-      case "model_embedding_response_invalid":
-        return t(($) => $.models.connection.embedding_invalid);
       default:
         return t(($) => $.models.connection.failed);
     }
@@ -93,7 +89,6 @@ export function ModelConnectionTest({
       case "tool_result": return t(($) => $.models.connection.tool_result);
       case "image_input": return t(($) => $.models.connection.image_input);
       case "image_result": return t(($) => $.models.connection.image_result);
-      case "embedding": return t(($) => $.models.purpose_embedding);
       default: return t(($) => $.models.connection.test);
     }
   }
@@ -132,7 +127,7 @@ export function ModelConnectionTest({
       <div className="h-24 min-w-0 overflow-y-auto break-words [overflow-wrap:anywhere]" data-slot="model-connection-result" tabIndex={pending || result || failed ? 0 : undefined}>
         {pending && (
           <p role="status" className="text-caption text-muted-foreground">
-            {embedding ? t(($) => $.models.connection.embedding_wait) : t(($) => $.models.connection.wait)}
+            {t(($) => $.models.connection.wait)}
           </p>
         )}
         {result && (
@@ -141,9 +136,7 @@ export function ModelConnectionTest({
             className={`text-caption ${result.ok ? "text-muted-foreground" : "text-destructive"}`}
           >
             {result.ok
-              ? result.dimensions
-                ? t(($) => $.models.connection.embedding_success, { dimensions: result.dimensions, ms: result.duration_ms })
-                : t(($) => $.models.connection.success, { ms: result.duration_ms })
+              ? t(($) => $.models.connection.success, { ms: result.duration_ms })
               : t(($) => $.models.connection.failure_detail, {
                   stage: stageName(result.stage),
                   message: failureMessage(result.code),

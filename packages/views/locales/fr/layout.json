@@ -12,7 +12,8 @@
     "runtimes": "Runtimes",
     "skills": "Skills",
     "settings": "Paramètres",
-    "assets": "Actifs"
+    "assets": "Actifs",
+    "annotations": "Annotations"
   },
   "tab": {
     "issue": "Tâche",

@@ -280,6 +280,7 @@
     "custom_args": "Arguments personnalisés",
     "mcp_config": "MCP",
     "composio_mcp": "Applications MCP",
+    "extensions": "Extensions",
     "integrations": "Intégrations",
     "runtime_config": "Configuration du runtime",
     "discard_dialog_title": "Abandonner les modifications non enregistrées ?",
@@ -706,6 +707,43 @@
     "integrations": {
       "members_note": "Seuls les propriétaires et administrateurs de l'espace de travail peuvent gérer cette connexion. Vous pouvez voir les bots connectés dans Paramètres → Intégrations."
     },
+    "extensions": {
+      "intro": "Les modifications de la liste d’outils s’appliquent à la prochaine exécution. Désactiver ou supprimer une capacité révoque immédiatement l’accès, y compris si vous désélectionnez son dernier outil.",
+      "loading": "Chargement des capacités…",
+      "load_failed": "Impossible de charger les capacités.",
+      "empty": "Aucune capacité approuvée n'est disponible.",
+      "enabled": "Activée",
+      "disabled": "Désactivée",
+      "enabled_aria": "Activer {{name}}",
+      "tool_toggle_aria": "Activer l'outil {{tool}}",
+      "add": "Ajouter les outils sélectionnés",
+      "reauthorize": "Vérifier et réautoriser",
+      "remove": "Supprimer la capacité",
+      "stale": "La version du Plugin ou le schéma d'un outil a changé. Vérifiez les outils sélectionnés et réautorisez cette capacité.",
+      "unavailable": "Cette capacité n'est plus disponible. Supprimez-la ou ajoutez sa version mise à jour depuis le catalogue.",
+      "save_failed_toast": "Impossible d'enregistrer la capacité",
+      "remove_failed_toast": "Impossible de supprimer la capacité",
+      "required_tools_missing": "Les outils sélectionnés nécessitent {{tools}}. Activez les outils requis avant d’enregistrer.",
+      "managed_asset_contract": "Exécution {{mode}} · résultat {{result}}",
+      "sync": "synchrone",
+      "async": "asynchrone",
+      "report": "rapport",
+      "dataset": "jeu de données",
+      "required_scopes": "Autorisations requises : {{scopes}}",
+      "required_tools": "Outils requis : {{tools}}",
+      "audit": {
+        "title": "Appels d’outils récents",
+        "loading": "Chargement des appels d’outils…",
+        "load_failed": "Impossible de charger l’historique des appels d’outils.",
+        "empty": "Aucun appel d’outil enregistré.",
+        "load_more": "Afficher plus",
+        "duration": "{{duration}} ms",
+        "error_code": "Erreur : {{code}}",
+        "input_digest": "Empreinte de l’entrée",
+        "result_digest": "Empreinte du résultat",
+        "outcome": { "succeeded": "Réussi", "failed": "Échec", "denied": "Refusé", "interrupted": "Interrompu" }
+      }
+    },
     "activity": {
       "status": {
         "queued": "En file d'attente",
@@ -947,6 +985,7 @@
       "api_invalid_request": "Rejetée par l'API du modèle",
       "skill_bundle_unavailable": "Impossible de télécharger les skills de l'agent",
       "runtime_cli_timeout": "Délai du CLI du runtime local dépassé",
+      "attachment_unavailable": "Lecture de la pièce jointe impossible",
       "environment_prepare_failed": "Impossible de préparer l'environnement d'exécution",
       "runtime_access_denied": "Cet agent ne peut pas s'exécuter sur son runtime privé et n'a donc pas pu répondre. Passez le runtime en public, ou réassociez/copiez l'agent vers un runtime que son propriétaire peut utiliser.",
       "invalid_task_identity": "Identité d'exécution incohérente",
@@ -1003,29 +1042,5 @@
     "selected_one": "{{count}} sélectionné",
     "selected_other": "{{count}} sélectionnés",
     "clear_selection": "Effacer la sélection"
-  },
-  "ontology": {
-    "remote_mcp": "Outil MCP sur HTTP",
-    "mcp_server": "Serveur MCP",
-    "choose_mcp_server": "Sélectionner un serveur",
-    "mcp_unavailable": "Serveur indisponible",
-    "mcp_tool": "Nom de l’outil",
-    "title": "Ontologie métier",
-    "enable_extraction": "Activer l’extraction Nuwa dans les conversations",
-    "project": "Projet",
-    "choose_project": "Sélectionner un projet",
-    "version": "Ontologie publiée",
-    "unbound": "Non liée",
-    "missing_tool": "Outil requis",
-    "save": "Enregistrer",
-    "load_failed": "Impossible de charger l’ontologie.",
-    "tools": {
-      "annotation_datasets": "Lister les jeux de données",
-      "annotation_preview": "Prévisualiser les images",
-      "annotation_create": "Créer le sous-ensemble",
-      "annotation_submit": "Soumettre pour examen",
-      "annotation_task": "Consulter la tâche",
-      "annotation_writeback": "Enregistrer les résultats approuvés"
-    }
   }
 }

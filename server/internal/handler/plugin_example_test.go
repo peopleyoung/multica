@@ -391,9 +391,14 @@ func TestExamplePluginMCPToolsNeedApproval(t *testing.T) {
 		t.Fatalf("discover: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	var discovered struct {
-		Tools []struct {
-			Name     string `json:"name"`
-			Approved bool   `json:"approved"`
+		InstallationVersion     string `json:"installation_version"`
+		ManifestDigest          string `json:"manifest_digest"`
+		AuthorizationGeneration int64  `json:"authorization_generation"`
+		Tools                   []struct {
+			Name                string `json:"name"`
+			Approved            bool   `json:"approved"`
+			SchemaDigest        string `json:"schema_digest"`
+			ManagedAssetsDigest string `json:"managed_assets_digest"`
 		} `json:"tools"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &discovered); err != nil {
@@ -417,13 +422,33 @@ func TestExamplePluginMCPToolsNeedApproval(t *testing.T) {
 		t.Fatalf("an unapproved mcp hook produced %d connections", len(connections))
 	}
 
-	approve, _ := json.Marshal(map[string]any{"tools": []string{"query_timeseries", "list_alerts"}})
+	approve, _ := json.Marshal(map[string]any{
+		"tools": []string{"query_timeseries", "list_alerts"},
+		"schema_digests": map[string]string{
+			"query_timeseries": discoveredToolDigest(discovered.Tools, "query_timeseries"),
+			"list_alerts":      discoveredToolDigest(discovered.Tools, "list_alerts"),
+		},
+		"managed_assets_digests": map[string]string{
+			"query_timeseries": discoveredToolManagedAssetsDigest(discovered.Tools, "query_timeseries"),
+			"list_alerts":      discoveredToolManagedAssetsDigest(discovered.Tools, "list_alerts"),
+		},
+		"expected_installation_version":     discovered.InstallationVersion,
+		"expected_manifest_digest":          discovered.ManifestDigest,
+		"expected_authorization_generation": discovered.AuthorizationGeneration,
+	})
 	recorder = httptest.NewRecorder()
 	testHandler.ApprovePluginMCPTools(recorder, pluginHandlerRequest(http.MethodPut, "/mcp/tools", approve, map[string]string{
 		"id": testWorkspaceID, "installationId": installationID, "hookKey": "metrics",
 	}))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("approve: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	staleApproval := httptest.NewRecorder()
+	testHandler.ApprovePluginMCPTools(staleApproval, pluginHandlerRequest(http.MethodPut, "/mcp/tools", approve, map[string]string{
+		"id": testWorkspaceID, "installationId": installationID, "hookKey": "metrics",
+	}))
+	if staleApproval.Code != http.StatusConflict {
+		t.Fatalf("replaying an approval from an older authorization generation returned %d, want 409", staleApproval.Code)
 	}
 
 	connections, err = testHandler.PluginService.AgentMCPConnections(context.Background(), parseUUID(testWorkspaceID))
@@ -445,6 +470,34 @@ func TestExamplePluginMCPToolsNeedApproval(t *testing.T) {
 	if len(pinned) != 2 || !pinned["query_timeseries"] || !pinned["list_alerts"] {
 		t.Fatalf("pinned tools = %v, want exactly the two that were approved", pinned)
 	}
+}
+
+func discoveredToolDigest(tools []struct {
+	Name                string `json:"name"`
+	Approved            bool   `json:"approved"`
+	SchemaDigest        string `json:"schema_digest"`
+	ManagedAssetsDigest string `json:"managed_assets_digest"`
+}, name string) string {
+	for _, tool := range tools {
+		if tool.Name == name {
+			return tool.SchemaDigest
+		}
+	}
+	return ""
+}
+
+func discoveredToolManagedAssetsDigest(tools []struct {
+	Name                string `json:"name"`
+	Approved            bool   `json:"approved"`
+	SchemaDigest        string `json:"schema_digest"`
+	ManagedAssetsDigest string `json:"managed_assets_digest"`
+}, name string) string {
+	for _, tool := range tools {
+		if tool.Name == name {
+			return tool.ManagedAssetsDigest
+		}
+	}
+	return ""
 }
 
 // serveMetricsMCP mirrors examples/plugins/deploy-sentinel/server/metrics-mcp.mjs.

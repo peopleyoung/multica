@@ -270,6 +270,7 @@
     "custom_args": "自定义参数",
     "mcp_config": "MCP",
     "composio_mcp": "MCP 应用",
+    "extensions": "扩展能力",
     "integrations": "集成",
     "runtime_config": "运行配置",
     "discard_dialog_title": "放弃未保存的修改？",
@@ -693,6 +694,43 @@
     "integrations": {
       "members_note": "只有工作区的所有者和管理员可以管理此连接。你可以在\"设置 → 集成\"中查看已连接的 Bot。"
     },
+    "extensions": {
+      "intro": "工具列表的调整从下次运行生效。停用或移除能力会立即撤权，取消最后一个工具也会移除能力。",
+      "loading": "正在加载能力…",
+      "load_failed": "无法加载能力。",
+      "empty": "没有可用的已批准能力。",
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "enabled_aria": "为 {{name}} 启用能力",
+      "tool_toggle_aria": "启用工具 {{tool}}",
+      "add": "添加所选工具",
+      "reauthorize": "检查并重新授权",
+      "remove": "移除能力",
+      "stale": "Plugin 版本或工具 schema 已变化。请检查所选工具并重新授权。",
+      "unavailable": "该能力已不可用。请移除旧绑定，或从目录添加更新后的能力。",
+      "save_failed_toast": "保存能力失败",
+      "remove_failed_toast": "移除能力失败",
+      "required_tools_missing": "所选工具依赖 {{tools}}。请先启用所需工具再保存。",
+      "managed_asset_contract": "{{mode}}执行 · {{result}}结果",
+      "sync": "同步",
+      "async": "异步",
+      "report": "报告",
+      "dataset": "数据集",
+      "required_scopes": "所需权限：{{scopes}}",
+      "required_tools": "依赖工具：{{tools}}",
+      "audit": {
+        "title": "最近的工具调用",
+        "loading": "正在加载工具调用…",
+        "load_failed": "无法加载工具调用记录。",
+        "empty": "暂无工具调用记录。",
+        "load_more": "加载更多",
+        "duration": "{{duration}} 毫秒",
+        "error_code": "错误：{{code}}",
+        "input_digest": "输入摘要",
+        "result_digest": "结果摘要",
+        "outcome": { "succeeded": "成功", "failed": "失败", "denied": "已拒绝", "interrupted": "已中断" }
+      }
+    },
     "activity": {
       "status": {
         "queued": "排队中",
@@ -928,6 +966,7 @@
       "api_invalid_request": "模型 API 拒绝了请求",
       "skill_bundle_unavailable": "无法下载智能体的 skill",
       "runtime_cli_timeout": "本地运行时 CLI 超时",
+      "attachment_unavailable": "无法读取附件",
       "environment_prepare_failed": "无法准备执行环境",
       "runtime_access_denied": "该智能体无法在其私有运行时上运行，暂时无法回复。请将该运行时设为公开，或将智能体重新绑定/复制到其所有者可用的运行时。",
       "invalid_task_identity": "运行身份不匹配",
@@ -981,29 +1020,5 @@
   "actions": {
     "selected_other": "已选 {{count}} 项",
     "clear_selection": "清除选择"
-  },
-  "ontology": {
-    "remote_mcp": "HTTP MCP 工具",
-    "mcp_server": "MCP 服务",
-    "choose_mcp_server": "选择服务",
-    "mcp_unavailable": "服务不可用",
-    "mcp_tool": "工具名称",
-    "title": "业务本体",
-    "enable_extraction": "在聊天中启用女娲抽取",
-    "project": "项目",
-    "choose_project": "选择项目",
-    "version": "已发布的本体",
-    "unbound": "未绑定",
-    "missing_tool": "待接入工具",
-    "save": "保存",
-    "load_failed": "无法加载本体。",
-    "tools": {
-      "annotation_datasets": "列出数据集",
-      "annotation_preview": "预览图片",
-      "annotation_create": "创建子集",
-      "annotation_submit": "提交审核",
-      "annotation_task": "查看子集任务",
-      "annotation_writeback": "回写已审核结果"
-    }
   }
 }

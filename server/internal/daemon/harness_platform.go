@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/harness"
-	"github.com/multica-ai/multica/server/pkg/nuwa"
 	pa "github.com/multica-ai/multica/server/pkg/preannotation"
 )
 
@@ -39,18 +38,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 	attachmentSchema := json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)
 	tools := []map[string]any{descriptor("multica_request", `Call an existing Multica business API. Use relative /api/issues, /api/comments, /api/projects, /api/agents, /api/skills, /api/squads, /api/autopilots, /api/members or /api/issue-statuses paths. Update issue fields, including status, with PUT /api/issues/{id} and a non-empty body containing the changed fields; issue updates do not support PATCH. Example: {"method":"PUT","path":"/api/issues/{id}","body":{"status":"in_progress"}}. A method and path alone do not update an issue. Runtime identity and workspace are supplied by the host. Read before writes and never automatically repeat an uncertain write.`, requestSchema), descriptor("multica_read_attachment", "Read an attachment authorized for this run. Images return actual pixels. Downloading or reading metadata does not establish inspection.", attachmentSchema)}
 	tools = append(tools, harnessAssetTools()...)
-	ontologyTools := make(map[string]bool)
-	claim := harness.Claim{Attempt: task.Attempt, DispatchedAt: task.DispatchedAt}
-	ontologyBase := "/api/daemon/tasks/" + task.ID + "/harness/"
-	if task.ChatSessionID != "" && task.Preannotation == nil {
-		var catalog []nuwa.Tool
-		if err := run.postJSON(ctx, ontologyBase+"ontology-tools", claim, &catalog); err == nil {
-			for _, tool := range catalog {
-				tools = append(tools, descriptor(tool.Name, tool.Description, tool.InputSchema))
-				ontologyTools[tool.Name] = true
-			}
-		}
-	}
+	tools = append(tools, harnessDatasetToolDescriptors(task.MulticaPlatformTools)...)
 	if permissions.WriteFiles {
 		tools = append(tools, descriptor("multica_download_attachment", "Save original run attachment bytes to a relative path in the workspace. Downloading does not establish inspection.", json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"}},"required":["id","path"],"additionalProperties":false}`)))
 	}
@@ -61,7 +49,6 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 		tool := pa.SubmitTool()
 		tools = []map[string]any{descriptor(tool.Name, tool.Description, tool.Parameters)}
 	}
-	extractionAvailable := ontologyTools[nuwa.ExtractionTool]
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != path || r.Method != http.MethodPost {
 			w.WriteHeader(404)
@@ -89,47 +76,18 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				writePluginHookMCPError(w, request.ID, -32602, "invalid tool call")
 				return
 			}
-			timeout := 60 * time.Second
-			if call.Name == nuwa.ExtractionTool && extractionAvailable {
-				timeout = 5*time.Minute + 10*time.Second
-			}
-			c, done := context.WithTimeout(r.Context(), timeout)
+			c, done := context.WithTimeout(r.Context(), 60*time.Second)
 			defer done()
 			var content []map[string]any
 			var err error
-			var operationError string
+			var auditInput json.RawMessage
+			var auditStart time.Time
+			if isHarnessDatasetTool(call.Name, task.MulticaPlatformTools) {
+				auditInput = append(json.RawMessage(nil), call.Arguments...)
+				auditStart = time.Now()
+			}
 			text := func(raw []byte) { content = []map[string]any{{"type": "text", "text": string(raw)}} }
 			switch {
-			case ontologyTools[call.Name]:
-				path := "annotation"
-				payload := map[string]any{"claim": claim, "tool": call.Name, "arguments": call.Arguments}
-				if call.Name == nuwa.ExtractionTool {
-					path = "ontology"
-					payload = map[string]any{"claim": claim, "command": call.Arguments}
-				}
-				if call.Name == nuwa.PublishedOntologyTool {
-					path = "ontology-read"
-				}
-				remote := strings.HasPrefix(call.Name, nuwa.RemoteToolPrefix)
-				if remote {
-					path = "ontology-mcp"
-				}
-				var response json.RawMessage
-				err = run.postJSONVia(c, &http.Client{Transport: run.client.Transport, CheckRedirect: run.client.CheckRedirect}, ontologyBase+path, payload, &response)
-				if remote && err == nil {
-					writePluginHookMCPResult(w, request.ID, response)
-					return
-				}
-				var requestErr *requestError
-				if errors.As(err, &requestErr) {
-					var body struct {
-						Error string `json:"error"`
-					}
-					if json.Unmarshal([]byte(requestErr.Body), &body) == nil {
-						operationError = body.Error
-					}
-				}
-				text(response)
 			case task.Preannotation != nil && call.Name == pa.SubmitToolName:
 				var result pa.Result
 				if err = pa.DecodeResult(call.Arguments, &result); err == nil {
@@ -140,6 +98,10 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 			case task.Preannotation == nil && isHarnessAssetTool(call.Name):
 				var raw []byte
 				raw, err = harnessAssetRequest(c, run, baseURL, task, env, call.Name, call.Arguments)
+				text(raw)
+			case task.Preannotation == nil && isHarnessDatasetTool(call.Name, task.MulticaPlatformTools):
+				var raw []byte
+				raw, err = harnessDatasetRequest(c, run, baseURL, task, env, call.Name, call.Arguments)
 				text(raw)
 			case task.Preannotation == nil && call.Name == "multica_request":
 				var raw []byte
@@ -153,7 +115,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 					err = errors.New("invalid attachment ID")
 					break
 				}
-				var a harnessAttachmentData
+				var a harness.Attachment
 				a, err = run.harnessAttachment(c, task, args.ID)
 				if err != nil {
 					break
@@ -163,7 +125,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				} else if inlineHarnessText(a) {
 					text(a.Data)
 				} else {
-					err = errors.New("document exceeds inline read limit")
+					err = errors.New("attachment requires multica_download_attachment to read the original file")
 				}
 			case task.Preannotation == nil && call.Name == "multica_download_attachment" && permissions.WriteFiles:
 				var raw []byte
@@ -177,10 +139,30 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 				err = errors.New("tool is unavailable for this run")
 			}
 			if err != nil {
-				if operationError == "" {
-					operationError = harnessPlatformErrorMessage(err)
+				content = []map[string]any{{"type": "text", "text": harnessPlatformErrorMessage(err)}}
+			}
+			if len(auditInput) > 0 && task.AgentCapabilitySnapshotID != "" {
+				outcome := "succeeded"
+				errorCode := ""
+				var auditResult []byte
+				if err != nil {
+					outcome = "failed"
+					errorCode = "tool_error"
+				} else {
+					for _, item := range content {
+						if textValue, ok := item["text"].(string); ok {
+							auditResult = []byte(textValue)
+							break
+						}
+					}
 				}
-				text([]byte(operationError))
+				_, auditErr := harnessDatasetAuditRequest(c, run, baseURL, task, env, call.Name, auditInput, auditResult, outcome, errorCode, time.Since(auditStart).Milliseconds())
+				if auditErr != nil {
+					if err == nil {
+						err = errors.New("tool execution audit could not be recorded")
+					}
+					content = []map[string]any{{"type": "text", "text": harnessPlatformErrorMessage(err)}}
+				}
 			}
 			writePluginHookMCPResult(w, request.ID, map[string]any{"isError": err != nil, "content": content})
 		default:
@@ -198,11 +180,7 @@ func startTaskHarnessPlatform(ctx context.Context, task Task, run *Client, baseU
 		case <-serverDone:
 		}
 	}()
-	serverConfig := map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + path}
-	if extractionAvailable {
-		serverConfig["toolCallTimeoutMs"] = (5*time.Minute + 15*time.Second).Milliseconds()
-	}
-	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"multica": serverConfig}})
+	raw, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"multica": map[string]any{"type": "http", "url": "http://" + listener.Addr().String() + path}}})
 	return raw, set, err
 }
 

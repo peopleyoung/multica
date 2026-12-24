@@ -23,6 +23,7 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
 	"github.com/multica-ai/multica/server/pkg/protocol"
+	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
 // chatSessionTitleMaxLen caps the rename input. Long enough to fit a
@@ -773,14 +774,6 @@ func (h *Handler) DeleteChatSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	drafts, err := qtx.DeleteUnpublishedChatOntologies(r.Context(), db.DeleteUnpublishedChatOntologiesParams{
-		WorkspaceID: session.WorkspaceID, ChatSessionID: session.ID,
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to delete ontology drafts")
-		return
-	}
-
 	if err := qtx.DeleteChatSession(r.Context(), db.DeleteChatSessionParams{
 		ID:          session.ID,
 		WorkspaceID: session.WorkspaceID,
@@ -801,9 +794,6 @@ func (h *Handler) DeleteChatSession(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("commit chat session delete failed", "session_id", sessionID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to commit chat session delete")
 		return
-	}
-	for _, draft := range drafts {
-		removeOntologyStorage(uuidToString(session.WorkspaceID), uuidToString(draft))
 	}
 
 	// Post-commit broadcasts. Subscribers should never observe events for a
@@ -2017,7 +2007,7 @@ func buildChatLastMessage(at pgtype.Timestamptz, content, role string, failure p
 		Content:       content,
 		Role:          role,
 		CreatedAt:     timestampToString(at),
-		FailureReason: textToPtr(failure),
+		FailureReason: chatFailureReason(failure, content),
 		MessageKind:   normalizeMessageKind(kind),
 	}
 }
@@ -2064,6 +2054,15 @@ func chatSessionToResponse(s db.ChatSession) ChatSessionResponse {
 	}
 }
 
+// Keep previously stored attachment errors readable without rewriting chat history.
+func chatFailureReason(reason pgtype.Text, content string) *string {
+	if reason.Valid && reason.String == string(taskfailure.ReasonAgentProviderAuthOrAccess) &&
+		taskfailure.NormalizeDaemonReason(reason.String, content) == taskfailure.ReasonAttachmentUnavailable {
+		reason.String = string(taskfailure.ReasonAttachmentUnavailable)
+	}
+	return textToPtr(reason)
+}
+
 func chatMessageToResponse(m db.ChatMessage, attachments []AttachmentResponse) ChatMessageResponse {
 	return ChatMessageResponse{
 		ID:            uuidToString(m.ID),
@@ -2072,7 +2071,7 @@ func chatMessageToResponse(m db.ChatMessage, attachments []AttachmentResponse) C
 		Content:       m.Content,
 		TaskID:        uuidToPtr(m.TaskID),
 		CreatedAt:     timestampToString(m.CreatedAt),
-		FailureReason: textToPtr(m.FailureReason),
+		FailureReason: chatFailureReason(m.FailureReason, m.Content),
 		ElapsedMs:     int8ToPtr(m.ElapsedMs),
 		MessageKind:   normalizeMessageKind(m.MessageKind),
 		QuickActions:  decodeChatQuickActions(m.QuickActions),

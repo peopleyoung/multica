@@ -16,6 +16,14 @@ const (
 	PathIssueComments = "/issues/{issue_ref}/comments"
 	PathStorageScope  = "/storage/{scope}"
 	PathStorageValue  = "/storage/{scope}/{key}"
+	PathDatasetRun    = "/dataset-runs/{workspaceId}/{runId}"
+	PathDatasetSource = PathDatasetRun + "/source"
+	PathDatasetFile   = PathDatasetRun + "/source/files/{fileId}"
+	PathDatasetRenew  = PathDatasetRun + "/renew"
+	PathDatasetOutput = PathDatasetRun + "/outputs"
+	PathDatasetUpload = PathDatasetRun + "/uploads/{uploadId}"
+	PathDatasetFinish = PathDatasetRun + "/finish"
+	PathDatasetCancel = PathDatasetRun + "/cancel"
 )
 
 type ContractKind string
@@ -51,10 +59,24 @@ var pluginCredentials = []CredentialKind{
 	CredentialPluginInvocation,
 }
 
+var managedAssetCredentials = []CredentialKind{CredentialManagedAssetGrant}
+
 var sharedRateLimits = []RateLimitProfile{RateLimitUserDefault, RateLimitPluginStrict}
 var pluginRateLimits = []RateLimitProfile{RateLimitPluginStrict}
 
 var Operations = []Operation{
+	{Method: http.MethodGet, Path: PathDatasetRun, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_read", RunScopedScopes: true, Risk: RiskRead, Audit: AuditNotRequired, RateLimits: pluginRateLimits}},
+	{Method: http.MethodGet, Path: PathDatasetSource, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_read", RunScopedScopes: true, Risk: RiskRead, Audit: AuditNotRequired, RateLimits: pluginRateLimits}},
+	{Method: http.MethodGet, Path: PathDatasetFile, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_read", RunScopedScopes: true, Risk: RiskRead, Audit: AuditNotRequired, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetRenew, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_read", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetOutput, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_output", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetOutput + "/{fileId}", Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_output", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetUpload + "/start", Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_output", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPut, Path: PathDatasetUpload + "/parts/{partNumber}", Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_output", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetUpload + "/complete", Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_output", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodDelete, Path: PathDatasetUpload, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, Scope: "assets:dataset_output", RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetFinish, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
+	{Method: http.MethodPost, Path: PathDatasetCancel, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: managedAssetCredentials, RunScopedScopes: true, Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: pluginRateLimits}},
 	{Method: http.MethodGet, Path: PathContext, Contract: ContractPluginExtension, Policy: OperationPolicy{Credentials: pluginCredentials, Risk: RiskRead, Audit: AuditNotRequired, RateLimits: pluginRateLimits}},
 	{Method: http.MethodGet, Path: PathIssue, Contract: ContractSharedResource, Policy: OperationPolicy{Credentials: sharedCredentials, Scope: "issues:read", Risk: RiskRead, Audit: AuditPlanned, RateLimits: sharedRateLimits}},
 	{Method: http.MethodPatch, Path: PathIssue, Contract: ContractSharedResource, Policy: OperationPolicy{Credentials: sharedCredentials, Scope: "issues:write", Risk: RiskContentWrite, Audit: AuditPlanned, RateLimits: sharedRateLimits}},

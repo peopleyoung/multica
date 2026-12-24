@@ -20,7 +20,6 @@
     "./api/client": "./api/client.ts",
     "./api/schema": "./api/schema.ts",
     "./api/schemas": "./api/schemas.ts",
-    "./api/ontology-schema": "./api/ontology-schema.ts",
     "./api/ws-client": "./api/ws-client.ts",
     "./config": "./config/index.ts",
     "./auth": "./auth/index.ts",
@@ -166,7 +165,8 @@
     "./skills/pack-archive": "./skills/pack-archive.ts",
     "./skills/stores": "./skills/stores/index.ts",
     "./autopilots/stores": "./autopilots/stores/index.ts",
-    "./assets": "./assets/index.ts"
+    "./assets": "./assets/index.ts",
+    "./annotations": "./annotations/index.ts"
   },
   "dependencies": {
     "@formatjs/intl-localematcher": "catalog:",

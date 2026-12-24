@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS annotation_task_change_request_id_unique;

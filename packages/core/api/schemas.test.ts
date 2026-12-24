@@ -2110,7 +2110,9 @@ describe("Plugin schemas", () => {
   });
 
   it("degrades a malformed MCP tool list to empty rather than showing tools as approved", () => {
-    const parsed = parseWithFallback({ tools: "search" }, PluginMCPToolListSchema, { tools: [] }, {
+    const parsed = parseWithFallback({ tools: "search" }, PluginMCPToolListSchema, {
+      tools: [], installation_version: "", manifest_digest: "", authorization_generation: 0,
+    }, {
       endpoint: "GET /api/workspaces/{id}/plugins/{installationId}/mcp/{hookKey}/tools",
     });
     expect(parsed.tools).toEqual([]);

@@ -64,7 +64,8 @@
     "./locales": "./locales/index.ts",
     "./locales/*": "./locales/*",
     "./issues/visuals": "./issues/components/visuals.ts",
-    "./assets": "./assets/index.ts"
+    "./assets": "./assets/index.ts",
+    "./annotations": "./annotations/index.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.3.0",

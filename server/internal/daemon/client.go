@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/pkg/agent"
+	"github.com/multica-ai/multica/server/pkg/plugincontract"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
@@ -263,6 +264,39 @@ func (c *Client) ResolveRemoteMCPCredential(ctx context.Context, daemonToken, ta
 	return headers, nil
 }
 
+func (c *Client) AuthorizeRemoteMCPTool(ctx context.Context, daemonToken, taskID, contributionID, toolName string) error {
+	path := fmt.Sprintf("/api/daemon/tasks/%s/plugin-mcp/%s/authorize", url.PathEscape(taskID), url.PathEscape(contributionID))
+	return c.postJSONWithToken(ctx, path, daemonToken, map[string]string{"tool_name": toolName}, nil)
+}
+
+func (c *Client) InvokeRemoteMCPManagedAsset(ctx context.Context, daemonToken, taskID, contributionID, toolName string, arguments json.RawMessage) (*plugincontract.ManagedAssetInvocation, error) {
+	path := fmt.Sprintf("/api/daemon/tasks/%s/plugin-mcp/%s/authorize", url.PathEscape(taskID), url.PathEscape(contributionID))
+	var response struct {
+		ManagedAsset *plugincontract.ManagedAssetInvocation `json:"managed_asset"`
+	}
+	if err := c.postJSONWithToken(ctx, path, daemonToken, map[string]any{
+		"tool_name": toolName, "arguments": arguments,
+	}, &response); err != nil {
+		return nil, err
+	}
+	return response.ManagedAsset, nil
+}
+
+func (c *Client) CompleteRemoteMCPManagedAsset(ctx context.Context, daemonToken, taskID, contributionID, runID string, confirmed bool) error {
+	path := fmt.Sprintf("/api/daemon/tasks/%s/plugin-mcp/%s/dispatch-result", url.PathEscape(taskID), url.PathEscape(contributionID))
+	return c.postJSONWithToken(ctx, path, daemonToken, map[string]any{
+		"run_id": runID, "confirmed": confirmed,
+	}, nil)
+}
+
+func (c *Client) RecordRemoteMCPToolInvocation(ctx context.Context, daemonToken, taskID, contributionID, toolName string, arguments json.RawMessage, outcome, errorCode, resultDigest string, durationMS int64) error {
+	path := fmt.Sprintf("/api/daemon/tasks/%s/plugin-mcp/%s/invocation-audit", url.PathEscape(taskID), url.PathEscape(contributionID))
+	return c.postJSONWithToken(ctx, path, daemonToken, map[string]any{
+		"tool_name": toolName, "arguments": arguments, "outcome": outcome,
+		"error_code": errorCode, "result_digest": resultDigest, "duration_ms": durationMS,
+	}, nil)
+}
+
 // batchClaimRequestTimeout is the short, request-scoped deadline for the
 // machine-level batch claim (MUL-4257). Unlike the per-runtime claim — which
 // gets the full 30s control-plane timeout because a stall there only blocks
@@ -481,7 +515,7 @@ var errStartClaimRejected = errors.New("task start claim rejected")
 
 func (c *Client) StartTask(ctx context.Context, task Task, capabilities ...string) (bool, error) {
 	var negotiated bool
-	var decodeResponse responseDecoder = func(r io.Reader) error {
+	var decodeResponse responseDecoder = func(_ *http.Response, r io.Reader) error {
 		data, err := io.ReadAll(io.LimitReader(r, maxStartTaskResponseBytes+1))
 		if err != nil {
 			return err
@@ -1287,7 +1321,7 @@ func (c *Client) postJSON(ctx context.Context, path string, reqBody any, respBod
 }
 
 // responseDecoder customizes successful-response decoding inside each attempt.
-type responseDecoder func(io.Reader) error
+type responseDecoder func(*http.Response, io.Reader) error
 
 // postJSONVia is postJSON over an explicit http.Client. Callers pick the client
 // to control the timeout regime: c.client (fixed 30s) for control-plane calls,
@@ -1338,7 +1372,7 @@ func (c *Client) postJSONViaObserved(ctx context.Context, httpClient *http.Clien
 		return nil
 	}
 	if decode, ok := respBody.(responseDecoder); ok {
-		return decode(respReader)
+		return decode(resp, respReader)
 	}
 	return json.NewDecoder(respReader).Decode(respBody)
 }

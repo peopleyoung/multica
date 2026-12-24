@@ -34,8 +34,8 @@ import { SkillsTab } from "./tabs/skills-tab";
 import { NativeRuntimeConfigTab } from "./tabs/native-runtime-config-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { McpConfigTab } from "./tabs/mcp-config-tab";
-import { AgentOntology } from "../../ontology/agent-ontology";
 import { AgentMcpTab } from "./tabs/agent-mcp-tab";
+import { AgentExtensionsTab } from "./tabs/agent-extensions-tab";
 import { IntegrationsTab } from "./tabs/integrations-tab";
 import { AgentDetailInspector } from "./agent-detail-inspector";
 import { AgentAccessSettings } from "./agent-access-settings";
@@ -53,6 +53,7 @@ export type DetailTab =
   | "skills"
   | "mcp_config"
   | "composio_mcp"
+  | "extensions"
   | "integrations"
   | "general"
   | "access"
@@ -67,6 +68,7 @@ type SecondaryTab = {
     | "skills"
     | "mcp_config"
     | "composio_mcp"
+    | "extensions"
     | "integrations"
     | "general"
     | "access"
@@ -80,6 +82,7 @@ const CAPABILITY_TABS: SecondaryTab[] = [
   { id: "skills", labelKey: "skills" },
   { id: "mcp_config", labelKey: "mcp_config" },
   { id: "composio_mcp", labelKey: "composio_mcp" },
+  { id: "extensions", labelKey: "extensions" },
   { id: "integrations", labelKey: "integrations" },
 ];
 
@@ -206,6 +209,9 @@ export function AgentOverviewPane({
     return CAPABILITY_TABS.filter((tab) => {
       if (tab.id === "mcp_config") return showMcp;
       if (tab.id === "composio_mcp") return showComposioMcp;
+      if (tab.id === "extensions") {
+        return runtime?.provider === "native";
+      }
       if (tab.id === "integrations") return integrationsConfigured;
       return true;
     });
@@ -463,22 +469,20 @@ export function AgentOverviewPane({
                     />
                   )}
                   {effectiveView === "mcp_config" && (
-                    <>
-                      <McpConfigTab
-                        agent={agent}
-                        runtime={runtime}
-                        currentUserId={currentUserId}
-                        canEdit={canEdit}
-                        onSave={(updates) => onUpdate(agent.id, updates)}
-                        onDirtyChange={setActiveDirty}
-                      />
-                      {runtime?.provider === "native" && agent.workspace_id && (
-                        <AgentOntology workspaceId={agent.workspace_id} agentId={agent.id} canEdit={canEdit} />
-                      )}
-                    </>
+                    <McpConfigTab
+                      agent={agent}
+                      runtime={runtime}
+                      currentUserId={currentUserId}
+                      canEdit={canEdit}
+                      onSave={(updates) => onUpdate(agent.id, updates)}
+                      onDirtyChange={setActiveDirty}
+                    />
                   )}
                   {effectiveView === "composio_mcp" && (
                     <AgentMcpTab agent={agent} />
+                  )}
+                  {effectiveView === "extensions" && (
+                    <AgentExtensionsTab agent={agent} canEdit={canEdit} />
                   )}
                   {effectiveView === "integrations" && (
                     <IntegrationsTab agent={agent} />

@@ -646,6 +646,30 @@ func TestWorkspacesThroughRouter(t *testing.T) {
 	}
 }
 
+func TestMembersAliasThroughRouter(t *testing.T) {
+	readMembers := func(t *testing.T, resp *http.Response) {
+		t.Helper()
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			t.Fatalf("ListMembers alias: expected 200, got %d", resp.StatusCode)
+		}
+		var members []map[string]any
+		readJSON(t, resp, &members)
+		if len(members) == 0 {
+			t.Fatal("ListMembers alias: expected at least one member")
+		}
+		if members[0]["email"] == nil || members[0]["email"] == "" {
+			t.Fatal("ListMembers alias: member should have email field")
+		}
+	}
+
+	readMembers(t, authRequest(t, http.MethodGet, "/api/members", nil))
+
+	// The MCP business API uses the task-scoped credential. This must resolve
+	// the workspace from the server-bound token and reach the same route.
+	readMembers(t, authRequestWithAgent(t, http.MethodGet, "/api/members", nil, getAgentID(t)))
+}
+
 // TestDeleteWorkspaceRequiresOwner is a defense-in-depth regression test for the
 // permission gate on DELETE /api/workspaces/{id}. It creates a separate workspace
 // in which the integration test user is only an "admin" (not "owner") and asserts

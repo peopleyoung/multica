@@ -12,7 +12,8 @@
     "runtimes": "运行时",
     "skills": "Skills",
     "settings": "设置",
-    "assets": "资产管理"
+    "assets": "资产管理",
+    "annotations": "标注"
   },
   "tab": {
     "issue": "任务",

@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/plugincontract"
@@ -57,6 +59,10 @@ func (s *PluginService) DiscoverMCPHookTools(ctx context.Context, installation d
 	if hook.Transport.Type != plugincontract.TransportMCP {
 		return nil, pluginErrf(PluginErrorInvalid, "hook %q is not an mcp transport", hookKey)
 	}
+	manifest, err := ParseInstallationManifest(installation)
+	if err != nil {
+		return nil, err
+	}
 	// Second layer. Manifest validation already refuses a hook whose transport
 	// URL is not covered by a declared net: scope, so this is unreachable for a
 	// manifest that installed cleanly — kept because the destination check below
@@ -77,7 +83,44 @@ func (s *PluginService) DiscoverMCPHookTools(ctx context.Context, installation d
 	if err != nil {
 		return nil, &PluginError{Kind: PluginErrorUnavailable, Message: "could not reach the Plugin's MCP server", Err: err}
 	}
+	for _, tool := range tools {
+		if len(tool.ManagedAssets) == 0 {
+			continue
+		}
+		var declarations []plugincontract.ManagedAssetTool
+		if json.Unmarshal(tool.ManagedAssets, &declarations) != nil || len(declarations) != 1 {
+			return nil, pluginErrf(PluginErrorInvalid, "MCP tool %q has invalid managed asset metadata", tool.Name)
+		}
+		declaration := declarations[0]
+		declaration.Tool = tool.Name
+		if declaration.Mode != plugincontract.ManagedAssetSync && declaration.Mode != plugincontract.ManagedAssetAsync ||
+			(declaration.Result != plugincontract.ManagedAssetReport && declaration.Result != plugincontract.ManagedAssetDataset) ||
+			declaration.ValidateInputSchema(tool.InputSchema) != nil {
+			return nil, pluginErrf(PluginErrorInvalid, "MCP tool %q has an invalid managed asset contract", tool.Name)
+		}
+		for _, scope := range declaration.Scopes() {
+			if !containsScope(manifest.Scopes, scope) {
+				return nil, pluginErrf(PluginErrorInvalid, "MCP tool %q requires undeclared scope %s", tool.Name, scope)
+			}
+		}
+	}
 	return tools, nil
+}
+
+func containsScope(scopes []string, wanted string) bool {
+	for _, scope := range scopes {
+		if scope == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func managedAssetsDigest(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	return remotemcp.DigestBytes(raw)
 }
 
 // ApproveMCPHookTools pins a tool list for one hook.
@@ -85,7 +128,7 @@ func (s *PluginService) DiscoverMCPHookTools(ctx context.Context, installation d
 // Pinned by digest, not just by name: a server that keeps a tool's name and
 // changes its arguments has changed what the agent is calling, and the agent
 // would have no way to notice.
-func (s *PluginService) ApproveMCPHookTools(ctx context.Context, installation db.PluginInstallation, hookKey string, names []string, userID pgtype.UUID) (db.PluginInstallation, error) {
+func (s *PluginService) ApproveMCPHookTools(ctx context.Context, installation db.PluginInstallation, hookKey string, names []string, userID pgtype.UUID, expectedSchemaDigests, expectedManagedAssetsDigests map[string]string, expectedGeneration int64) (db.PluginInstallation, error) {
 	discovered, err := s.DiscoverMCPHookTools(ctx, installation, hookKey)
 	if err != nil {
 		return db.PluginInstallation{}, err
@@ -96,9 +139,13 @@ func (s *PluginService) ApproveMCPHookTools(ctx context.Context, installation db
 	}
 
 	approved := make([]remotemcp.Tool, 0, len(names))
+	if len(expectedSchemaDigests) != len(names) || len(expectedManagedAssetsDigests) != len(names) {
+		return db.PluginInstallation{}, pluginErrf(PluginErrorConflict, "the MCP tools changed while they were being reviewed; rediscover the tools before saving")
+	}
 	for _, name := range names {
 		tool, ok := byName[name]
-		if !ok {
+		if !ok || expectedSchemaDigests[name] == "" || expectedSchemaDigests[name] != tool.SchemaDigest ||
+			expectedManagedAssetsDigests[name] != managedAssetsDigest(tool.ManagedAssets) {
 			// Approving something the server does not currently offer would pin
 			// a name with no schema behind it, and the broker would refuse the
 			// whole connection at startup.
@@ -126,9 +173,15 @@ func (s *PluginService) ApproveMCPHookTools(ctx context.Context, installation db
 		return db.PluginInstallation{}, &PluginError{Kind: PluginErrorInvalid, Message: "encode approvals", Err: err}
 	}
 	updated, err := s.Queries.SetPluginMCPApprovals(ctx, db.SetPluginMCPApprovalsParams{
-		ID:           installation.ID,
-		McpApprovals: encoded,
+		ID:                      installation.ID,
+		McpApprovals:            encoded,
+		Version:                 installation.Version,
+		Manifest:                installation.Manifest,
+		AuthorizationGeneration: expectedGeneration,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.PluginInstallation{}, pluginErrf(PluginErrorConflict, "the Plugin changed while its MCP tools were being reviewed; rediscover the tools before saving")
+	}
 	if err != nil {
 		return db.PluginInstallation{}, &PluginError{Kind: PluginErrorUnavailable, Message: "store approvals", Err: err}
 	}
@@ -152,19 +205,16 @@ func (s *PluginService) AgentMCPConnections(ctx context.Context, workspaceID pgt
 
 	connections := make([]remotemcp.Connection, 0)
 	for _, installation := range installations {
-		if !installation.Enabled {
-			continue
-		}
-		connections = append(connections, mcpConnectionsFor(installation)...)
+		connections = append(connections, MCPConnectionsForInstallation(installation)...)
 	}
 	return connections, nil
 }
 
-// mcpConnectionsFor turns one installation's approved mcp hooks into broker
-// connections. Separated from the workspace query so the three conditions that
-// decide whether a hook is offered at all — mcp transport, agent trigger, a
-// non-empty approval — are testable without a database.
-func mcpConnectionsFor(installation db.PluginInstallation) []remotemcp.Connection {
+// MCPConnectionsForInstallation describes the approved MCP hooks in this installation.
+func MCPConnectionsForInstallation(installation db.PluginInstallation) []remotemcp.Connection {
+	if !installation.Enabled {
+		return nil
+	}
 	manifest, err := ParseInstallationManifest(installation)
 	if err != nil {
 		// One unreadable manifest must not hide every other plugin's tools.
@@ -221,6 +271,10 @@ func toolSetDigest(tools []remotemcp.Tool) string {
 		return ""
 	}
 	return digest
+}
+
+func ToolSetDigest(tools []remotemcp.Tool) string {
+	return toolSetDigest(tools)
 }
 
 // mcpCredentialHeaders builds the auth header from the installation's secret

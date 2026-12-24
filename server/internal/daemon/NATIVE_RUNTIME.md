@@ -44,6 +44,12 @@ messages and unknown codes are never copied into task results. Multica business
 operations use a separate task `mat_` credential and ordinary APIs through
 run-scoped MCP tools.
 
+Harness attachment input requests return inline images and up to 64 KiB of
+text. Archives and other binary documents are referenced by ID. The workspace
+download tool reauthorizes the current claim and streams the original file
+(up to 100 MiB) into a new workspace file when writes are enabled. Interrupted
+downloads remove partial output. Preannotation is limited to its assigned crop.
+
 Ordinary model requests use the official adapter's 4 MiB base64 image budget.
 Its `image/offload` events replace the oldest occurrences with text containing
 their read-only attachment paths; normalized originals, text and tool results
@@ -60,6 +66,14 @@ request is written. It does not shorten reasoning or streaming. An incomplete
 upload returns a fixed OpenAI-shaped HTTP
 408 `model_upload_timeout` error and `X-Should-Retry: false`; the official retry
 policy may still make its single retry. No business tool or whole task is replayed.
+HTTP transport failures before a response return a fixed HTTP 502
+`model_transport_error`; transport deadlines and upstream HTTP 408 return a fixed
+HTTP 408 `model_request_timeout`. Provider 408 bodies are not forwarded because
+some gateways label body-read timeouts as `invalid_request_error`. The official
+adapter retains its one-retry ceiling, so a transient disconnect can recover
+without replaying a task. Actual request validation and provider HTTP 400 remain
+request errors. Gateway diagnostics record only task/request IDs, request bytes,
+stage and typed transport categories, never raw transport or provider messages.
 
 Issue field and status updates use `PUT /api/issues/{id}` with the changed
 fields in the JSON body. The delivery prompt and business tool description

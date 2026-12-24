@@ -58,13 +58,13 @@ func TestUnapprovedMCPHookYieldsNoConnection(t *testing.T) {
 	if tools := (&PluginService{}).ApprovedMCPTools(installation, "toolbox"); len(tools) != 0 {
 		t.Fatalf("an unapproved hook reported approved tools: %v", tools)
 	}
-	if connections := mcpConnectionsFor(installation); len(connections) != 0 {
+	if connections := MCPConnectionsForInstallation(installation); len(connections) != 0 {
 		t.Fatalf("an unapproved hook produced %d connections, want none", len(connections))
 	}
 
 	// An approval that exists but is empty is a withdrawal, not an allow-all.
 	withdrawn := mcpInstallation(t, `{"toolbox":{"tools":[]}}`)
-	if connections := mcpConnectionsFor(withdrawn); len(connections) != 0 {
+	if connections := MCPConnectionsForInstallation(withdrawn); len(connections) != 0 {
 		t.Fatalf("a withdrawn hook produced %d connections, want none", len(connections))
 	}
 }
@@ -78,7 +78,7 @@ func TestApprovedMCPHookBecomesABrokerConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal approvals: %v", err)
 	}
-	connections := mcpConnectionsFor(mcpInstallation(t, string(approvals)))
+	connections := MCPConnectionsForInstallation(mcpInstallation(t, string(approvals)))
 	if len(connections) != 1 {
 		t.Fatalf("got %d connections, want exactly one", len(connections))
 	}
@@ -124,7 +124,7 @@ func TestApprovedMCPHooksKeepDistinctContributionKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connections := mcpConnectionsFor(installation)
+	connections := MCPConnectionsForInstallation(installation)
 	if len(connections) != 2 {
 		t.Fatalf("got %d connections, want both approved hooks", len(connections))
 	}
@@ -229,7 +229,7 @@ func TestMCPConnectionRequiresTheAgentTrigger(t *testing.T) {
 
 	// Even with its tools approved, it is not offered to an agent.
 	installation.McpApprovals = []byte(`{"toolbox":{"tools":[{"name":"search"}]}}`)
-	if connections := mcpConnectionsFor(installation); len(connections) != 0 {
+	if connections := MCPConnectionsForInstallation(installation); len(connections) != 0 {
 		t.Fatalf("a manual-only hook produced %d connections, want none", len(connections))
 	}
 }

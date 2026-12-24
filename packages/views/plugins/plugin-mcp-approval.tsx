@@ -60,7 +60,7 @@ export function PluginMCPApproval({
   const { data, isLoading, isError, error } = useQuery(pluginMCPToolsOptions(wsId, installationId, hook.key));
   const approve = useApprovePluginMCPTools(wsId, installationId, hook.key);
 
-  const tools = useMemo(() => data ?? [], [data]);
+  const tools = useMemo(() => data?.tools ?? [], [data]);
   // null means "not edited yet", so the checkboxes track the server until the
   // administrator touches one. A background refetch then cannot silently undo an
   // edit in progress; saving clears it back to null and the server wins again.
@@ -73,7 +73,20 @@ export function PluginMCPApproval({
 
   const save = () => {
     approve
-      .mutateAsync(current)
+      .mutateAsync({
+        tools: current,
+        schemaDigests: Object.fromEntries(
+          tools.filter((tool) => current.includes(tool.name))
+            .map((tool) => [tool.name, tool.schema_digest]),
+        ),
+        managedAssetsDigests: Object.fromEntries(
+          tools.filter((tool) => current.includes(tool.name))
+            .map((tool) => [tool.name, tool.managed_assets_digest]),
+        ),
+        expectedInstallationVersion: data?.installation_version ?? "",
+        expectedManifestDigest: data?.manifest_digest ?? "",
+        expectedAuthorizationGeneration: data?.authorization_generation ?? 0,
+      })
       .then(() => {
         setSelected(null);
         toast.success(t(($) => $.plugins.mcp.approved));
@@ -128,6 +141,22 @@ export function PluginMCPApproval({
                   {tool.description ? (
                     <span className="block text-muted-foreground">{tool.description}</span>
                   ) : null}
+                  {tool.managed_assets?.map((contract) => (
+                    <span key={`${contract.mode}-${contract.result}`} className="mt-1 flex flex-wrap gap-1">
+                      <Badge variant="outline">{contract.mode} · {contract.result}</Badge>
+                      {tool.required_scopes?.map((scope) => (
+                        <Badge key={scope} variant="outline">{scope}</Badge>
+                      ))}
+                      {Object.values(contract.arguments).filter((argument): argument is string => Boolean(argument)).map((argument) => (
+                        <Badge key={argument} variant="secondary">{argument}</Badge>
+                      ))}
+                      {tool.requires_tools?.map((requiredTool) => (
+                        <Badge key={requiredTool} variant="outline">
+                          {t(($) => $.plugins.mcp.requires_tool, { tool: requiredTool })}
+                        </Badge>
+                      ))}
+                    </span>
+                  ))}
                 </label>
               </li>
             ))}

@@ -165,12 +165,143 @@ paths:
           description: Deleted
         default:
           $ref: "#/components/responses/Problem"
+  /dataset-runs/{workspaceId}/{runId}:
+    get:
+      operationId: getManagedAssetRun
+      summary: Get a managed asset run
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_read
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Managed asset run }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/source:
+    get:
+      operationId: getManagedAssetSource
+      summary: List the fixed source files for a managed asset run
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_read
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Managed asset source }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/source/files/{fileId}:
+    get:
+      operationId: getManagedAssetSourceFile
+      summary: Read an authorized source file
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_read
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Source bytes }
+        "206": { description: Partial source bytes }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/renew:
+    post:
+      operationId: renewManagedAssetRun
+      summary: Renew a managed asset grant
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_read
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Renewed grant }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/outputs:
+    post:
+      operationId: declareManagedAssetOutput
+      summary: Declare an output version
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_output
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Declared output }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/outputs/{fileId}:
+    post:
+      operationId: reserveManagedAssetOutputUpload
+      summary: Reserve an output file upload
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_output
+      x-multica-run-scopes: true
+      responses:
+        "202": { description: Upload session }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/uploads/{uploadId}:
+    delete:
+      operationId: cancelManagedAssetOutputUpload
+      summary: Cancel an output upload
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_output
+      x-multica-run-scopes: true
+      responses:
+        "204": { description: Cancelled }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/uploads/{uploadId}/start:
+    post:
+      operationId: startManagedAssetOutputUpload
+      summary: Start an output upload
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_output
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Upload state }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/uploads/{uploadId}/parts/{partNumber}:
+    put:
+      operationId: putManagedAssetOutputUploadPart
+      summary: Upload an output part
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_output
+      x-multica-run-scopes: true
+      responses:
+        "204": { description: Part stored }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/uploads/{uploadId}/complete:
+    post:
+      operationId: completeManagedAssetOutputUpload
+      summary: Complete an output upload
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-scope: assets:dataset_output
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Upload state }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/finish:
+    post:
+      operationId: finishManagedAssetRun
+      summary: Submit a managed asset run report
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Finished run }
+        default: { $ref: "#/components/responses/Problem" }
+  /dataset-runs/{workspaceId}/{runId}/cancel:
+    post:
+      operationId: cancelManagedAssetRun
+      summary: Cancel a managed asset run
+      x-multica-contract: plugin_extension
+      x-multica-credential: managed_asset_grant
+      x-multica-run-scopes: true
+      responses:
+        "200": { description: Cancelled run }
+        default: { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
     pluginBearer:
       type: http
       scheme: bearer
-      bearerFormat: mpi_ or mpc_ token
+      bearerFormat: mpi_ or mpc_ Plugin token, or mdat_ managed-asset grant
   parameters:
     IssueRef:
       name: issue_ref

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS dataset_release_candidate_task_snapshot;

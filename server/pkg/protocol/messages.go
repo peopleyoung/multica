@@ -2,6 +2,9 @@ package protocol
 
 import "encoding/json"
 
+// MaxAttachmentBytes bounds both uploads and run-scoped file downloads.
+const MaxAttachmentBytes = 100 << 20
+
 const (
 	DaemonCapabilitySkillBundlesV1      = "skill-bundles-v1"
 	DaemonCapabilityCoalescedCommentsV1 = "coalesced-comments-v1"

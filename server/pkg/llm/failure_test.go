@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"syscall"
 	"testing"
 
 	openai "github.com/openai/openai-go/v3"
@@ -20,6 +21,8 @@ func TestFailureCodeRedactsUpstreamDetails(t *testing.T) {
 		{fmt.Errorf("private request: %w", context.Canceled), "model_step_cancelled"},
 		{context.DeadlineExceeded, "model_step_cancelled"},
 		{fmt.Errorf("private route: %w", ErrUploadTimeout), "model_transport_error"},
+		{errors.Join(ErrTransport, io.EOF), "model_transport_error"},
+		{errors.Join(ErrTransport, errors.New("private connection details")), "model_transport_error"},
 		{ErrQuotaExceeded, "model_quota_exceeded"},
 		{ErrIncompleteResponse, "model_response_incomplete"},
 		{io.ErrUnexpectedEOF, "model_stream_interrupted"},
@@ -34,6 +37,27 @@ func TestFailureCodeRedactsUpstreamDetails(t *testing.T) {
 	} {
 		if got := FailureCode(tc.err); got != tc.code {
 			t.Errorf("failure classification: got %q, want %q", got, tc.code)
+		}
+	}
+}
+
+func TestTransportFailureKindUsesTypedErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{context.Canceled, "cancelled"},
+		{context.DeadlineExceeded, "timeout"},
+		{ErrUploadTimeout, "upload_timeout"},
+		{syscall.ECONNRESET, "connection_reset"},
+		{syscall.ECONNREFUSED, "connection_refused"},
+		{io.ErrUnexpectedEOF, "unexpected_eof"},
+		{io.EOF, "eof"},
+		{errors.New("private credential and timeout text"), "other"},
+	} {
+		wrapped := &url.Error{Op: "POST", URL: "https://private.invalid/credential", Err: tc.err}
+		if got := TransportFailureKind(wrapped); got != tc.want {
+			t.Errorf("typed transport category: got %q, want %q", got, tc.want)
 		}
 	}
 }

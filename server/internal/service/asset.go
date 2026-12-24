@@ -488,6 +488,38 @@ func (s *AssetService) SaveVersion(ctx context.Context, ws, asset, version, acto
 		if publish && prior.PublicationStatus == "published" && in.Revision == prior.Revision-1 {
 			return prior, nil
 		}
+		if a.Kind == "dataset" {
+			if err := requireReadyDataOperationOutput(ctx, q, prior); err != nil {
+				return v, err
+			}
+		}
+		candidate, candidateErr := q.GetDatasetReleaseCandidateForVersion(ctx, db.GetDatasetReleaseCandidateForVersionParams{
+			WorkspaceID: ws, AssetID: asset, AssetVersionID: version,
+		})
+		hasCandidate := candidateErr == nil
+		if candidateErr != nil && !errors.Is(candidateErr, pgx.ErrNoRows) {
+			return v, candidateErr
+		}
+		if hasCandidate {
+			if !publish || candidate.Status != "approved" || candidate.FrozenRevision != prior.Revision ||
+				!candidate.CandidateManifestDigest.Valid || !prior.ManifestDigest.Valid ||
+				candidate.CandidateManifestDigest.String != prior.ManifestDigest.String ||
+				prior.VerificationStatus != "verified" || prior.ReviewStatus != "approved" {
+				return v, ErrAssetConflict
+			}
+			files, err := q.ListAssetFiles(ctx, db.ListAssetFilesParams{WorkspaceID: ws, AssetID: asset, VersionID: version, PageLimit: 1001})
+			if err != nil {
+				return v, err
+			}
+			receipts, err := q.ListActiveAssetObjectReceipts(ctx, db.ListActiveAssetObjectReceiptsParams{WorkspaceID: ws, AssetID: asset, VersionID: version})
+			if err != nil {
+				return v, err
+			}
+			digest, complete, err := assetManifest(a.Kind, prior.Metadata, files, receipts)
+			if err != nil || !complete || digest != candidate.CandidateManifestDigest.String {
+				return v, ErrAssetConflict
+			}
+		}
 		if prior.PublicationStatus != "draft" || prior.Revision != in.Revision {
 			return v, ErrAssetConflict
 		}
@@ -514,6 +546,29 @@ func (s *AssetService) SaveVersion(ctx context.Context, ws, asset, version, acto
 			e = ErrAssetConflict
 		}
 		return v, assetWriteError(e)
+	}
+	if publish && version.Valid {
+		candidate, candidateErr := q.GetDatasetReleaseCandidateForVersion(ctx, db.GetDatasetReleaseCandidateForVersionParams{
+			WorkspaceID: ws, AssetID: asset, AssetVersionID: version,
+		})
+		if candidateErr == nil {
+			publishedCandidate, err := q.MarkDatasetReleaseCandidatePublished(ctx, db.MarkDatasetReleaseCandidatePublishedParams{
+				WorkspaceID: ws, ID: candidate.ID, Revision: candidate.Revision,
+				PublishedRevision: pgtype.Int8{Int64: v.Revision, Valid: true},
+			})
+			if err != nil {
+				return db.AssetVersion{}, ErrAssetConflict
+			}
+			if err := q.CreateDatasetReleaseCandidateEvent(ctx, db.CreateDatasetReleaseCandidateEventParams{
+				ID: dbid.NewV7(), WorkspaceID: ws, CandidateID: candidate.ID,
+				Revision: publishedCandidate.Revision, Action: "published", ActorID: actor,
+				Details: []byte(`{}`),
+			}); err != nil {
+				return db.AssetVersion{}, err
+			}
+		} else if !errors.Is(candidateErr, pgx.ErrNoRows) {
+			return db.AssetVersion{}, candidateErr
+		}
 	}
 	if !publish {
 		if e = s.writeChildren(ctx, q, ws, asset, v.ID, in); e != nil {

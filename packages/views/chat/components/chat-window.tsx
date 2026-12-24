@@ -1,6 +1,5 @@
 "use client";
 
-import { ChatOntology } from "../../ontology/chat-ontology";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
@@ -997,16 +996,6 @@ export function ChatWindow() {
       {/* Input — disabled for legacy archived sessions and for sessions whose
        *  agent has been archived (read-only); locked out entirely when there's
        *  no agent (the EmptyState above carries the CTA). */}
-      {currentSession && currentSession.creator_id === user?.id && (
-        <ChatOntology
-          key={`ontology:${currentSession.id}`}
-          workspaceId={wsId}
-          sessionId={currentSession.id}
-          agentId={currentSession.agent_id}
-          projectId={currentSession.project_id}
-          running={Boolean(pendingTaskId)}
-        />
-      )}
       <ChatInput
         onSend={handleSend}
         restoreDraftRequest={restoreDraftRequest}

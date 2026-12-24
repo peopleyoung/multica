@@ -31,6 +31,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/awakeclock"
 	"github.com/multica-ai/multica/server/pkg/harness"
+	"github.com/multica-ai/multica/server/pkg/plugincontract"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
@@ -4717,6 +4718,18 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		prepareCtx, ctx, task.ID, provider, task.RemoteMCPConnections,
 		func(resolveCtx context.Context, contributionID string) (http.Header, error) {
 			return d.client.ResolveRemoteMCPCredential(resolveCtx, task.RemoteMCPDaemonToken, task.ID, contributionID)
+		},
+		func(callCtx context.Context, contributionID, toolName string) error {
+			return d.client.AuthorizeRemoteMCPTool(callCtx, task.RemoteMCPDaemonToken, task.ID, contributionID, toolName)
+		},
+		func(callCtx context.Context, contributionID, toolName string, arguments json.RawMessage) (*plugincontract.ManagedAssetInvocation, error) {
+			return d.client.InvokeRemoteMCPManagedAsset(callCtx, task.RemoteMCPDaemonToken, task.ID, contributionID, toolName, arguments)
+		},
+		func(callCtx context.Context, contributionID, runID string, confirmed bool) error {
+			return d.client.CompleteRemoteMCPManagedAsset(callCtx, task.RemoteMCPDaemonToken, task.ID, contributionID, runID, confirmed)
+		},
+		func(callCtx context.Context, contributionID, toolName string, arguments json.RawMessage, outcome, errorCode, resultDigest string, durationMS int64) error {
+			return d.client.RecordRemoteMCPToolInvocation(callCtx, task.RemoteMCPDaemonToken, task.ID, contributionID, toolName, arguments, outcome, errorCode, resultDigest, durationMS)
 		},
 		taskLog,
 	)

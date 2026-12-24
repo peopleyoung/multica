@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -112,8 +111,7 @@ func (c *admittedClient) Do(req *http.Request) (*http.Response, error) {
 		return nil, ErrAdmissionUnavailable
 	}
 	output := max(params.MaxCompletionTokens, params.MaxTokens, params.MaxOutputTokens)
-	embedding := strings.HasSuffix(req.URL.Path, "/embeddings")
-	if (output <= 0 && !embedding) || output > 1_000_000 {
+	if output <= 0 || output > 1_000_000 {
 		cancel()
 		return nil, ErrAdmissionUnavailable
 	}
@@ -144,7 +142,7 @@ func (c *admittedClient) Do(req *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
-	resp.Body = &admittedBody{ReadCloser: resp.Body, ctx: ctx, cancel: cancel, finish: finish, started: started, status: resp.StatusCode, streaming: params.Stream, responses: params.MaxOutputTokens > 0, embedding: embedding}
+	resp.Body = &admittedBody{ReadCloser: resp.Body, ctx: ctx, cancel: cancel, finish: finish, started: started, status: resp.StatusCode, streaming: params.Stream, responses: params.MaxOutputTokens > 0}
 	return resp, nil
 }
 
@@ -249,7 +247,6 @@ type admittedBody struct {
 	status           int
 	streaming        bool
 	responses        bool
-	embedding        bool
 	once             sync.Once
 	mu               sync.Mutex
 	buffer           []byte
@@ -356,9 +353,6 @@ func (b *admittedBody) observeUsage(raw []byte) {
 		return
 	}
 	u := frame.Usage
-	if b.embedding && u.Output == nil {
-		u.Output = new(int64)
-	}
 	if u.Input == nil || u.Output == nil || *u.Input < 0 || *u.Output < 0 || u.Details.Cached < 0 || u.Details.Cached > *u.Input || *u.Input > 1_000_000_000 || *u.Output > 1_000_000_000 {
 		return
 	}
